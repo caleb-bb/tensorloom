@@ -105,9 +105,13 @@ jobs:
           VERIFY_EXIT: ${{ steps.verify.outputs.exit }}
 
       - name: mix test
+        # Runs even when verify failed, so every gate is reported; the job still fails.
+        if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
         run: mix test
 
       - name: npm run demo
+        # Runs even when verify failed, so every gate is reported; the job still fails.
+        if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
         run: npm run demo
 
       - name: Upload verification reports
