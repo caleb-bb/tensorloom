@@ -1,12 +1,11 @@
 <!--
 Maintainer notes (HTML comments are stripped before injection).
 Drafted and self-reviewed 2026-11-30. Policy choices reviewed by the
-maintainer the same day; the Gates commands remain unexecuted.
-Checked by running: `lawspec check` passes for both manifests; the Canon CLI
-segfaults on untouched main (Node 22.23.5, Linux container).
-Not run, for lack of Erlang/Elixir in the drafting session: setup, generate,
-verify, mix test, mix format. The Gates section is read from README.md,
-scripts/*.mjs and python/tensorloom/compiler.py.
+maintainer the same day.
+Gates executed 2026-11-30 in a cloud session (Erlang/OTP 29.1, Elixir 1.20.4,
+Node 22.23.5): setup, format check, compile, verify, mix test and demo.
+Both LawSpec components passed, mix test passed 211, the demo passed, and
+verify exited 1 because the Canon CLI segfaulted.
 -->
 
 # CLAUDE.md — Operational Contract for Tensorloom
@@ -75,25 +74,24 @@ from memory.
 ## Gates
 
 *Provisional until TL-01 merges. That change replaces this section with the CI
-workflow's exact steps. These commands were read from the README and scripts;
-the author of this file has not executed them.*
+workflow's exact steps. Until then these commands, executed by hand on
+2026-11-30, are the gates.*
 
 Fresh checkout (Node ≥ 22, uv, and the versions in `.tool-versions`):
-`npm ci`, `mix local.hex --force`, `npm run setup`.
+`npm ci`, `mix local.hex --force`, `npm run setup`. In Claude Code on the web
+the environment's setup script does this.
 
 Before every push:
 
 ```bash
-mix format mix.exs "lib/**/*.ex" "scripts/*.exs" "examples/*.exs" test/core_test.exs test/test_helper.exs
+mix format --check-formatted
 mix compile                    # Python calls the dev build with --no-compile; without this it tests stale Elixir
-npm run verify                 # regenerates, runs both LawSpec components, then Canon
+npm run verify                 # regenerates, runs both LawSpec components, then Canon; about 6 minutes
 mix test                       # adds the authored ExUnit tests
 ```
 
-- Format first, and only the authored files above. Do not run a bare
-  `mix format` or `mix format --check-formatted`: `.formatter.exs` also matches
-  the generated tests, which LawSpec owns and may not emit formatted.
-
+- The generated tests pass the format check as emitted. If the check fails on
+  a generated file, regenerate; do not format build output by hand.
 - `npm run verify` exits **0** (all passed), **2** (tests passed, Canon review
   pending — the expected state) or **1** (a definition or test failed, or the
   Canon CLI crashed). On 1, read the console: a
@@ -152,9 +150,10 @@ Flag these. Do not silently fix, copy or work around them.
 - `codec/1`, `rewrites/1` and `resolve_independent/2` in `law_adapters.ex`
   return verdicts over one fixed graph, against the adapter rule (TL-05).
 - Canon review is pending for every record, so a clean `npm run verify` exits 2.
-- The pinned Canon CLI segfaults on `canon check` and `canon vet` in at least
-  one environment (Node 22.23.5, Linux container, untouched `main`). There
-  `npm run verify` exits 1 after the LawSpec steps.
+- The pinned Canon CLI segfaults on `canon check` and `canon vet` under
+  Node 22.23.5 in a Linux container, on untouched `main` and with the full
+  toolchain installed. There `npm run verify` exits 1 after both LawSpec
+  components pass.
 - One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
   files you are not changing.
 - No CI yet (TL-01). The local gates are the only gates.
