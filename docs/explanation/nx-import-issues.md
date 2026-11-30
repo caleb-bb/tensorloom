@@ -97,6 +97,10 @@ on the conformance suite as its oracle, so the suite has to run on every change.
   exits 1 for both a failed test and a crashed Canon process. The pinned Canon
   CLI segfaulted on `canon check` and `canon vet` on untouched `main` under
   Node 22.23.5 in a Linux container; find out whether CI runners reproduce it.
+- Find out whether LawSpec emits formatted Elixir tests. `CLAUDE.md` formats
+  authored files only, by explicit path, because `.formatter.exs` also matches
+  the generated tests. If they are formatted, or once they are excluded from
+  `.formatter.exs`, switch the gate to `mix format --check-formatted`.
 - Decide whether `lawspec fmt --check` becomes a gate. One committed `.lawspec`
   file fails it today.
 - Rewrite the provisional "Gates" section of `CLAUDE.md` from the workflow.

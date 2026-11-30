@@ -1,6 +1,7 @@
 <!--
 Maintainer notes (HTML comments are stripped before injection).
-Drafted and self-reviewed 2026-11-30. No human review yet.
+Drafted and self-reviewed 2026-11-30. Policy choices reviewed by the
+maintainer the same day; the Gates commands remain unexecuted.
 Checked by running: `lawspec check` passes for both manifests; the Canon CLI
 segfaults on untouched main (Node 22.23.5, Linux container).
 Not run, for lack of Erlang/Elixir in the drafting session: setup, generate,
@@ -84,11 +85,15 @@ Fresh checkout (Node ≥ 22, uv, and the versions in `.tool-versions`):
 Before every push:
 
 ```bash
+mix format mix.exs "lib/**/*.ex" "scripts/*.exs" "examples/*.exs" test/core_test.exs test/test_helper.exs
 mix compile                    # Python calls the dev build with --no-compile; without this it tests stale Elixir
 npm run verify                 # regenerates, runs both LawSpec components, then Canon
 mix test                       # adds the authored ExUnit tests
-mix format --check-formatted
 ```
+
+- Format first, and only the authored files above. Do not run a bare
+  `mix format` or `mix format --check-formatted`: `.formatter.exs` also matches
+  the generated tests, which LawSpec owns and may not emit formatted.
 
 - `npm run verify` exits **0** (all passed), **2** (tests passed, Canon review
   pending — the expected state) or **1** (a definition or test failed, or the
@@ -122,6 +127,9 @@ mix format --check-formatted
 - replace or bypass the PyTorch reference, or move a comparison out of a law;
 - act on a task that reads two ways, or that touches a Known Hazard.
 
+An assigned backlog item pre-approves the changes its scope names. Anything on
+this list that the item does not name still needs asking.
+
 ## Conventions
 
 - Elixir public functions return `{:ok, value}` or
@@ -134,6 +142,7 @@ mix format --check-formatted
   modules, law families, case counts), update that document in the same
   change. Propose edits for anything else your change makes stale.
 - One issue per branch, cut from `main`. The PR description names the issue.
+  Merges are squash-and-merge.
 - Not in force until TL-60: `@spec` on every public function, and dialyzer. You
   may spec a function you add. Do not retrofit, and do not add the tooling.
 
