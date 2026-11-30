@@ -5,8 +5,8 @@ title: Issue backlog for importing published models into Elixir and Nx
 ---
 # Backlog: arXiv ID to a running Nx model
 
-Draft items to cut as issues. None is filed. IDs are local and stable; they are
-not GitHub numbers. TL-56 was merged into TL-39.
+Every item is filed as a GitHub issue: `TL-NN` is issue `#NN`. TL-56 was merged
+into TL-39, and issue #56 is the index with the dependency waves.
 
 **Goal.** Given an arXiv ID, produce an Nx model in Elixir that runs the paper's
 published PyTorch weights, with evidence that it computes what PyTorch computes.

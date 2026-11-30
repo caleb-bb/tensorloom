@@ -14,9 +14,8 @@ scripts/*.mjs and python/tensorloom/compiler.py.
 Rules for every task. `README.md` covers setup and the API; `graph_notation.txt`
 covers semantics. Read both first.
 
-`TL-nn` names an item in `docs/explanation/nx-import-issues.md`, a draft backlog.
-These are not GitHub issue numbers. Read only the item you are working on and
-its dependencies.
+`TL-nn` names an item in `docs/explanation/nx-import-issues.md` and is GitHub
+issue `#nn`. Read only the item you are working on and its dependencies.
 
 ## Authority
 
