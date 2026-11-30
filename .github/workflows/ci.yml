@@ -21,6 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Canon runs under Node 24: the pinned Canon CLI segfaults under
+      # Node 22 on Linux (TL-01). Everything else runs under Node 22, which
+      # the second setup-node puts first on PATH.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Record Canon's Node
+        run: echo "TENSORLOOM_CANON_NODE=$(command -v node)" >> "$GITHUB_ENV"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,6 +45,7 @@ jobs:
       - name: Toolchain versions
         run: |
           node --version
+          "$TENSORLOOM_CANON_NODE" --version
           elixir --version
           uv --version
 
@@ -96,7 +106,7 @@ jobs:
                 out.push(`| ${name} | ${c.definitions} | ${c.native} | ${k.total ?? "?"} | ${k.passed ?? 0} | ${k.failed ?? 0} |`);
               }
               const canon = s.canon || {};
-              out.push("", `Canon: ${canon.status} (vet: ${canon.reviewSignal || canon.reviewExitCode}, check: ${canon.signal || canon.exitCode})`);
+              out.push("", `Canon under Node ${canon.node}: ${canon.status} (vet: ${canon.reviewSignal || canon.reviewExitCode}, check: ${canon.signal || canon.exitCode})`);
             }
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
             console.log(out.join("\n"));

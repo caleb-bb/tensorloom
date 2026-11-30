@@ -12,6 +12,9 @@ import { join, resolve } from 'node:path';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const cli = resolve(root, 'node_modules/lawspec/bin/lawspec.mjs');
 const canonCli = resolve(root, 'node_modules/ricestax/bin/ricestax.mjs');
+// Canon may run under a different Node than LawSpec: the pinned Canon CLI
+// segfaults under Node 22 in Linux. TENSORLOOM_CANON_NODE names that Node.
+const canonNode = process.env.TENSORLOOM_CANON_NODE || process.execPath;
 const summary = { outcome: 'not-finished', components: {}, canon: { status: 'not-run' } };
 const freshness = process.argv.includes('--cached') ? [] : ['--fresh'];
 mkdirSync(resolve(root, 'artifacts'), { recursive: true });
@@ -136,10 +139,13 @@ for (const [component, config, target, componentRoot] of [
 // LawSpec 0.31.0 has no project status/validate verbs. Use released Canon
 // interfaces directly rather than depending on an unpublished development CLI.
 // Run both commands even if the first crashes, so each is reported.
-const review = spawn('canon-review', process.execPath, [canonCli, 'canon', 'vet']);
-const canon = spawn('canon-validation', process.execPath, [canonCli, 'canon', 'check']);
+const canonNodeVersion = spawnSync(canonNode, ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'unknown';
+console.log(`Canon runs under Node ${canonNodeVersion}`);
+const review = spawn('canon-review', canonNode, [canonCli, 'canon', 'vet']);
+const canon = spawn('canon-validation', canonNode, [canonCli, 'canon', 'check']);
 summary.canon = {
   status: 'not-run',
+  node: canonNodeVersion,
   exitCode: canon.status,
   signal: canon.signal,
   reviewExitCode: review.status,
