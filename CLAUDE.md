@@ -1,7 +1,7 @@
 <!--
 Maintainer notes (HTML comments are stripped before injection).
 Drafted and self-reviewed 2026-11-30. Policy choices reviewed by the
-maintainer the same day.
+maintainer the same day. Independently reviewed in PR #65.
 Gates executed 2026-11-30 in a cloud session (Erlang/OTP 29.1, Elixir 1.20.4,
 Node 22.23.5): setup, format check, compile, verify, mix test and demo.
 Both LawSpec components passed, mix test passed 211, the demo passed, and
@@ -13,13 +13,37 @@ verify exited 1 because the Canon CLI segfaulted.
 Rules for every task. `README.md` covers setup and the API; `graph_notation.txt`
 covers semantics. Read both first.
 
-`TL-nn` names an item in `docs/explanation/nx-import-issues.md` and is GitHub
-issue `#nn`. The issue is the current text; the document is the plan as filed.
-Read only the issue you are working on and its dependencies.
+## Backlog
+
+- The work is tracked as GitHub issues. `TL-nn` is issue `#nn`, and the issue
+  is the only current text. Issue #56 is the index: milestones and dependency
+  waves. `docs/explanation/nx-import-issues.md` is a short overview.
+- Read the issue you are working on and the issues it depends on.
+- **Passes** means: agrees with the PyTorch reference under the conformance
+  law, on every lowering and engine the issue covers.
+- **verify** in an issue marks an external claim nobody has checked. Check it
+  before relying on it.
+- Label `decision`: propose the decision-record text and wait for approval
+  before writing code.
+- An assigned issue pre-approves the changes its scope names.
+
+Decided by the maintainer on 2026-11-30:
+
+1. Capture at core-ATen level (TL-27).
+2. Emit plain Nx first; an Axon model is the next target (TL-62, TL-63).
+3. Nx sits beside PyTorch. PyTorch stays the reference, and the graph format
+   stays backend-neutral so other target languages can follow (TL-02).
+4. Capture training mode as well as eval (TL-27, TL-36).
+5. Docker is the sandbox for untrusted model code (TL-46).
+6. Paper code must run on the pinned PyTorch version (TL-46).
+7. Compile by tracing the interpreter. If that fails, stop and ask (TL-19).
+8. Each kernel issue brings an executed per-op law (TL-29); the Nx conformance
+   column starts empty and grows issue by issue (TL-17).
 
 ## Authority
 
-- `canonical_decisions.yaml` is normative (`ref:DEC-…`).
+- `canonical_decisions.yaml` is normative. Decisions are cited as `ref:` plus
+  the decision ID.
 - Laws, notation, docs and code must agree with it and with each other. On any
   disagreement, stop and flag it. Do not pick a side silently.
 - If this file contradicts the code or scripts, stop and flag that too.
@@ -37,10 +61,14 @@ Read only the issue you are working on and its dependencies.
 
 - Each function and data type a law declares is bound to authored code under
   `:native-bindings` in its manifest. A new one needs a binding there.
+- `lawspec.edn` lists its law files by name under `:sources`. A new Elixir law
+  file is not checked until it is added there. The Python manifest takes the
+  whole `laws` directory.
 - `priv/operations.json` is the only list of operations. Both runtimes read it.
-- Build output, git-ignored — never edit or commit: `generated/`,
-  `test/support/`, `test/*_lawspec_test.exs`, `python/lawspec_generated/`,
-  `python/lawspec_tests/`, `artifacts/`, `.lawspec/`.
+- Build output, git-ignored — never edit or commit, and never put authored
+  code there: `generated/`, `test/support/`, `test/*_lawspec_test.exs`,
+  `python/lawspec_generated/`, `python/lawspec_tests/`, `artifacts/`,
+  `.lawspec/`.
 
 ## Order of work
 
@@ -92,18 +120,26 @@ npm run verify                 # regenerates, runs both LawSpec components, then
 mix test                       # adds the authored ExUnit tests
 ```
 
-- The generated tests pass the format check as emitted. If the check fails on
-  a generated file, regenerate; do not format build output by hand.
 - `npm run verify` exits **0** (all passed), **2** (tests passed, Canon review
-  pending — the expected state) or **1** (a definition or test failed, or the
-  Canon CLI crashed). On 1, read the console: a
-  `<component>: LawSpec native execution passed` line for both components
-  means the failure is Canon's.
+  pending) or **1** (a definition or test failed, or Canon did not run
+  cleanly).
+- **Where Canon crashes**, verify prints
+  `<component>: LawSpec native execution passed` for both components and then
+  exits 1. That counts as: LawSpec passed, Canon not run. You may push. Say so
+  in the PR. A change to `docs/`, `canonical_decisions.yaml` or
+  `canonical_refs.yaml` is then unchecked by Canon; say that too.
+- Any other exit 1 is a failure. Use the Red suite rules.
+- Case counts are in `artifacts/elixir-native.json` and
+  `artifacts/pytorch-native.json`. `artifacts/verification-summary.json` is
+  not written when Canon crashes.
 - `npm run verify -- --cached` is for iterating. Report a fresh run.
-- Invoke LawSpec and Canon through the npm scripts or
-  `node node_modules/<tool>/bin/<tool>.mjs`. Never `npx`.
+- Invoke the tools through the npm scripts, or as
+  `node node_modules/lawspec/bin/lawspec.mjs` and
+  `node node_modules/ricestax/bin/ricestax.mjs canon <command>`. Never `npx`.
 - Without Erlang/Elixir, the only check that runs is
   `node node_modules/lawspec/bin/lawspec.mjs check --config <manifest>`.
+- The generated tests pass the format check as emitted. If the check fails on
+  a generated file, regenerate; do not format build output by hand.
 - Report each gate as passed, failed or not run. Never infer a pass. Results
   are sampled or finite evidence: give case counts and the domain, and do not
   write "proven".
@@ -126,8 +162,7 @@ mix test                       # adds the authored ExUnit tests
 - replace or bypass the PyTorch reference, or move a comparison out of a law;
 - act on a task that reads two ways, or that touches a Known Hazard.
 
-An assigned backlog item pre-approves the changes its scope names. Anything on
-this list that the item does not name still needs asking.
+Anything on this list that the assigned issue does not name still needs asking.
 
 ## Conventions
 
@@ -152,12 +187,14 @@ this list that the item does not name still needs asking.
 Flag these. Do not silently fix, copy or work around them.
 
 - `codec/1`, `rewrites/1` and `resolve_independent/2` in `law_adapters.ex`
-  return verdicts over one fixed graph, against the adapter rule (TL-05).
+  return verdicts over fixed graphs, against the adapter rule. `permutation/1`,
+  `reshape_shape/1` and `slice_shape/2` use fixtures narrower than their laws'
+  titles. Do not copy either pattern (TL-05).
+- The conformance suite is incomplete: about a quarter of the registry's
+  operations appear in no executed case. A green suite does not show those
+  operations are correct (TL-29).
 - Canon review is pending for every record, so a clean `npm run verify` exits 2.
-- The pinned Canon CLI segfaults on `canon check` and `canon vet` under
-  Node 22.23.5 in a Linux container, on untouched `main` and with the full
-  toolchain installed. There `npm run verify` exits 1 after both LawSpec
-  components pass.
+- The pinned Canon CLI segfaults on `canon vet` under Node 22.23.5 in a Linux
+  container, on untouched `main`. See Gates for what to do.
 - One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
   files you are not changing.
-- No CI yet (TL-01). The local gates are the only gates.
