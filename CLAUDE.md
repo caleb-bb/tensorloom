@@ -102,36 +102,43 @@ from memory.
 
 ## Gates
 
-*Provisional until TL-01 merges. That change replaces this section with the CI
-workflow's exact steps. Until then these commands, executed by hand on
-2026-11-30, are the gates.*
+The gates are the steps of `.github/workflows/ci.yml`, job `gates`. It runs on
+every push to any branch and on every pull request. Run the same steps by hand
+before every push.
 
 Fresh checkout (Node ≥ 22, uv, and the versions in `.tool-versions`):
 `npm ci`, `mix local.hex --force`, `npm run setup`. The maintainer's
 "Tensorloom" cloud environment has a setup script that does this; it is not in
 the repository yet (TL-59).
 
-Before every push:
-
 ```bash
 mix format --check-formatted
-mix compile                    # Python calls the dev build with --no-compile; without this it tests stale Elixir
-npm run verify                 # regenerates, runs both LawSpec components, then Canon; about 6 minutes
+mix compile                    # Python calls the dev build with --no-compile; verify also compiles first
+npm run verify                 # compiles, regenerates, runs both LawSpec components, then Canon; about 8 minutes
 mix test                       # adds the authored ExUnit tests
+npm run demo
 ```
 
-- `npm run verify` exits **0** (all passed), **2** (tests passed, Canon review
-  pending) or **1** (a definition or test failed, or Canon did not run
-  cleanly).
-- **Where Canon crashes**, verify prints
-  `<component>: LawSpec native execution passed` for both components and then
-  exits 1. That counts as: LawSpec passed, Canon not run. You may push. Say so
-  in the PR. A change to `docs/`, `canonical_decisions.yaml` or
+- `npm run verify` exits **0** (all passed), **2** (executable checks passed,
+  Canon review pending) or **1** (anything else). CI treats 0 and 2 as passing
+  and fails on 1.
+- Every run writes `artifacts/verification-summary.json`. Its `outcome` says
+  which case happened: `passed`, `canon-review-pending`, `compile-failed`,
+  `definitions-failed`, `generation-failed`, `tests-failed`, `canon-crashed`
+  or `canon-unexpected-status`. Verify also prints `verify outcome: …` last.
+- Case counts are in the summary under `components.<name>.cases` (total,
+  passed, failed, skipped), counted from LawSpec's per-case reports in
+  `.lawspec/reports/` and `python/.lawspec/reports/`. CI writes them to the job
+  summary. `artifacts/*-native.json` lists the laws that ran, not cases.
+- **Where Canon crashes** (outcome `canon-crashed`), both components printed
+  `<component>: LawSpec native execution passed (N cases)` and verify exits 1.
+  That counts as: LawSpec passed, Canon not run. You may push. CI shows this
+  as a failed `npm run verify` step and still runs the later steps. Say so in
+  the PR. A change to `docs/`, `canonical_decisions.yaml` or
   `canonical_refs.yaml` is then unchecked by Canon; say that too.
 - Any other exit 1 is a failure. Use the Red suite rules.
-- Case counts are in `artifacts/elixir-native.json` and
-  `artifacts/pytorch-native.json`. `artifacts/verification-summary.json` is
-  not written when Canon crashes.
+- CI uploads `verification-reports`: the native reports, the summary, the
+  Canon logs and LawSpec's per-case reports.
 - `npm run verify -- --cached` is for iterating. Report a fresh run.
 - Invoke the tools through the npm scripts, or as
   `node node_modules/lawspec/bin/lawspec.mjs` and
@@ -140,6 +147,7 @@ mix test                       # adds the authored ExUnit tests
   `node node_modules/lawspec/bin/lawspec.mjs check --config <manifest>`.
 - The generated tests pass the format check as emitted. If the check fails on
   a generated file, regenerate; do not format build output by hand.
+- `lawspec fmt --check` is not a gate.
 - Report each gate as passed, failed or not run. Never infer a pass. Results
   are sampled or finite evidence: give case counts and the domain, and do not
   write "proven".
@@ -194,7 +202,8 @@ Flag these. Do not silently fix, copy or work around them.
   operations appear in no executed case. A green suite does not show those
   operations are correct (TL-29).
 - Canon review is pending for every record, so a clean `npm run verify` exits 2.
-- The pinned Canon CLI segfaults on `canon vet` under Node 22.23.5 in a Linux
-  container, on untouched `main`. See Gates for what to do.
+- The pinned Canon CLI segfaults on both `canon vet` and `canon check` under
+  Node 22.23.5 in a Linux container, on untouched `main`. See Gates for what
+  to do.
 - One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
   files you are not changing.
