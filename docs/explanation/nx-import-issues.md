@@ -48,7 +48,7 @@ extensions).
 ## Dependency outline
 
 ```text
-M0 groundwork      TL-01 .. TL-05
+M0 groundwork      TL-01 .. TL-05, TL-59
         |
 MN numerical       TL-52 .. TL-58   (cross-cutting; TL-52 and TL-53 before TL-17)
         |
@@ -166,6 +166,50 @@ titles claim JSON identity and rewrite stability in general.
 
 **Done when.** No adapter in that file returns a verdict, and each mutation is
 rejected.
+
+### TL-59. Add a `CLAUDE.md` operational contract for agents
+
+- **Labels:** process, docs
+- **Depends on:** TL-01, TL-04
+
+**Problem.** The repository has no agent instructions. Most of this backlog
+will be carried out by coding agents, and the rules that keep the laws
+meaningful (law first, thin adapters, never loosen a tolerance) are exactly
+the ones an agent under pressure to turn a suite green will break.
+
+**Scope.** A root `CLAUDE.md` holding only always-on rules, with task-specific
+detail in path-scoped rule files. Contents:
+
+- **Authority.** `graph_notation.txt` and `canonical_decisions.yaml` are
+  normative. Where code disagrees, flag it; do not silently follow the code.
+- **Context loading.** Always: `README.md`, `graph_notation.txt`. By trigger:
+  the relevant `.lawspec` file and LawSpec manifest when touching a covered
+  module; `priv/operations.json` and `docs/reference/pytorch-comparison.md`
+  when adding or changing an op; the tolerance table (TL-52) when touching a
+  kernel.
+- **Order of work.** Law, then generated tests and stubs, then adapter, then
+  implementation, then a mutation the law rejects (TL-04).
+- **Red-suite classification.** Fix the implementation when the law is right;
+  change the law first when the contract changes; stop and ask otherwise.
+- **Never, without approval:** loosen or add a tolerance row, widen a declared
+  input domain's exclusions, drop a case from a law's domain, put an assertion
+  or verdict in an adapter, edit a generated file, skip a test, add a silent
+  fallback between capture methods or lowerings, or densify, promote or guess
+  where the profile says to raise a diagnostic.
+- **Quality gates.** The exact commands, and what verify's exit codes 1 and 2
+  mean. Run LawSpec through the npm scripts only.
+- **Toolchain.** Versions come from `.tool-versions`, `.python-version` and the
+  lockfiles. Change the pins, never the scripts around them.
+- **Stop and ask.** Changes to the graph format, the registry schema, the
+  public API in `lib/tensorloom.ex`, a decision record, or the trust boundary.
+- **Registry rule.** A new op is one registry entry, one kernel per backend and
+  one law. Docs that enumerate ops or models are regenerated or updated in the
+  same change.
+- **Pull requests.** One issue per branch; the description names the issue.
+
+**Done when.** The file exists, is short enough to stay always-loaded, and a
+session-start hook installs the pinned toolchain so an agent session and CI
+agree.
 
 ---
 
