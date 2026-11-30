@@ -40,22 +40,28 @@ and weights.
 | M1 Nx backend | TL-06 to TL-20 | Elixir has no numeric code |
 | M2 Scale | TL-21 to TL-26, TL-61 | Weights inline in JSON; CPU Float32/64 only |
 | M3 Capture breadth | TL-27 to TL-38 | A dozen module types, 81 ops, 37 ATen mappings |
-| M4 Real models | TL-39 to TL-44 | One MLP fixture |
+| M4 Real models | TL-39 to TL-44, TL-64 | One MLP fixture |
+| MA Axon target | TL-62, TL-63 | Nx output has no training API |
 | M5 arXiv front door | TL-45 to TL-51 | Nothing maps a paper to a model |
 | Deferred | TL-60 | No typespecs, no dialyzer |
 
 Order: M0, then TL-52 and TL-53, then M1. M3 can start once TL-27 is agreed
 and runs in parallel with M1, checked on the PyTorch backend. M4 needs M1 to
-M3. M5 needs M4.
+M3. TL-62 can start once M1 is done; TL-63 follows TL-44. M5 needs M4.
 
-## Decisions the maintainer owes before cutting
+## Decisions made (maintainer, 2026-11-30)
 
-1. Capture at core-ATen level or keep layer-level graphs (TL-27).
-2. Emit plain Nx, or also an Axon model.
-3. Nx beside PyTorch as a compile target, or replacing it as the default (TL-02).
-4. Train-mode capture, or inference-only artifacts (TL-27).
-5. Sandbox runtime for untrusted model code (TL-46).
-6. Which PyTorch versions paper code may require (TL-46).
+1. Capture at core-ATen level (TL-27).
+2. Emit plain Nx first. An Axon model is the next target (TL-62, TL-63).
+3. Nx sits beside PyTorch. PyTorch stays the reference, and the graph format
+   stays backend-neutral so that other target languages can follow (TL-02).
+4. Capture training mode as well as eval (TL-27).
+5. Docker is the sandbox runtime (TL-46).
+6. Paper code must run on the pinned PyTorch version (TL-46).
+7. Compile by tracing the interpreter. Source emission is a fallback to be
+   decided only if tracing fails (TL-19).
+8. The runtime contract (TL-07), the tolerance policy (TL-53, TL-54) and the
+   target models (TL-40 to TL-42, plus Qwen3-0.6B as TL-64) are approved.
 
 ---
 
@@ -96,7 +102,9 @@ Depends: none · Labels: decision, docs
 - Scope and non-goals as stated at the top of this file.
 - The state contract of TL-07.
 - PyTorch remains the numerical reference and a named trust boundary.
-- Whether Nx sits beside PyTorch or becomes the default target.
+- Nx sits beside PyTorch; neither replaces the other.
+- The graph format and registry stay backend-neutral. Nothing Nx-specific
+  enters them, so a third target language can be added the same way.
 
 Done: the decision exists and `graph_notation.txt` cites it.
 
@@ -546,7 +554,8 @@ compiled by wrapping it. No Elixir source emitter is needed for static graphs.
     that state.
 - Report `loop-budget` and out-of-range indices with
   `Nx.Defn.Kernel.runtime_raise/1`.
-- Emit Elixir source only if the helper approach fails, and record why.
+- If the helper approach fails, stop and ask. Source emission is the
+  fallback, and the maintainer decides it then.
 
 Done: the compiled function passes the same conformance column as the plain
 interpreter and agrees with it exactly on every case.
@@ -686,7 +695,7 @@ operators and let layers fall out.
 
 ### TL-27. Capture through `torch.export` and core-ATen decomposition
 
-Depends: none · Labels: capture, python, decision
+Depends: none · Labels: capture, python
 
 `capture.py` matches about a dozen module classes and maps 37 ATen names.
 `ExportedProgram.run_decompositions()` lowers an exported model to the core
@@ -700,13 +709,16 @@ ATen set; about 190 operator overloads carry the `core` tag on PyTorch `main`
 - Keep stack traces and module paths as metadata.
 - Decide: strict or non-strict export. Capture uses `strict=True` today, and
   research code often needs non-strict.
-- Decide: export fixes training or eval mode. Either capture both and join
-  them under a `training` branch, or mark the artifact inference-only. TL-44
-  needs the former.
+- Export fixes training or eval mode at capture. Capture both and join them
+  under a `training` branch.
 - Inputs by keyword, and dataclass or named-tuple outputs, become tuples and
   dictionaries with their names recorded.
-- This loses layer-level structure. Decide whether to recover it by pattern
-  matching into library ops, or keep module boundaries as `call` regions.
+- Core-ATen loses layer structure. Recover it two ways, and do not
+  pattern-match primitives back into layers:
+  - Leave undecomposed the operators the registry already has as library ops,
+    through the decomposition table.
+  - Group nodes by originating module into nested `call` regions
+    (**verify** that export records the module path per node).
 - The FX method stays for readable layer-level graphs.
 
 Done: every model in the current conformance suite captures through the new
@@ -836,12 +848,45 @@ inputs.
 | TL-41 | A tiny or small patch-based vision transformer | TL-35, TL-43 | Patch embedding, GELU, learned positions. |
 | TL-42 | The smallest encoder-only and decoder-only text transformers | TL-35, TL-38, TL-43 | Tied embeddings, causal and padding masks. Greedy decoding re-runs the full forward pass per token; a cached decode is out of scope. |
 
+### TL-64. Target: Qwen3-0.6B
+
+Depends: TL-42, TL-18, TL-21, TL-24 · Labels: model
+
+A current small language model, and a real request: an Elixir/Nx project
+(`trinity_coordinator`) already runs an adapted copy by hand.
+
+From the model card: `Qwen/Qwen3-0.6B`, a causal language model; 0.6B
+parameters, 0.44B outside the embedding; 28 layers; grouped-query attention
+with 16 query heads and 8 key-value heads; context 32,768; loads with
+`AutoModelForCausalLM` and needs `transformers` 4.51 or later; arXiv
+2505.09388.
+
+- Run TL-28 first. Expect grouped-query attention and rotary positions
+  (TL-35), an RMS-style normalisation and a SiLU-gated feed-forward layer
+  (**verify** all four from the coverage report).
+- `torch_dtype="auto"` loads the checkpoint's stored precision, likely half
+  precision. Compare at that precision and at Float32.
+- Compare logits on fixed token inputs, then tokens over a short greedy
+  decode. The card warns against greedy decoding for output quality in
+  thinking mode; that does not matter for an agreement check. Sampled
+  decoding is not comparable across frameworks.
+- Check both prompt modes of the chat template (TL-43).
+- Without a key-value cache each token re-runs the full pass, so keep decode
+  lengths short. A cached decode is a separate item if wanted.
+- Optional second reference: the existing hand-written Nx implementation.
+
+Done: passes the whole-model law from raw text in both prompt modes, and
+imports through TL-48 once M5 exists.
+
 ### TL-43. Pre-processing and post-processing
 
 Depends: none · Labels: model, elixir
 
 - Tokenizers: load the published definition with the Elixir `tokenizers`
   binding.
+- Chat templates: models such as Qwen3 ship a Jinja2 template that builds the
+  prompt, including mode switches. Render it in Elixir or record rendered
+  prompts; do not hand-write the format.
 - Images: resize, crop and normalise, with the interpolation mode pinned to
   the reference.
 - Record the configuration in the artifact manifest.
@@ -859,6 +904,48 @@ training mode.
 
 Done: parameters after N steps agree within a declared tolerance, with N and
 the reason recorded.
+
+---
+
+## MA. Axon target
+
+Plain Nx gives a function. Axon gives a model users can train, inspect and
+compose with the rest of the Elixir ecosystem. Both items rest on my memory
+of Axon's API (**verify** against its source before starting).
+
+### TL-62. Emit an Axon model
+
+Depends: TL-07, TL-18, TL-19 · Labels: axon, compiler, decision
+
+- `Tensorloom.Axon.build(graph)` returns an Axon model and its initial state.
+- A library op whose semantics match an Axon layer becomes that layer. Every
+  other op or region becomes a custom layer wrapping the Nx kernel, so
+  coverage equals the Nx backend's from the first day.
+- Map the TL-07 contract onto Axon's: parameters and buffers to its model
+  state, frozen parameters to non-trainable, `training` to its train and
+  inference modes, the random key to its own.
+- Shared weights must stay one parameter. Decide how to express an alias in
+  Axon, and reject graphs it cannot express.
+- Add an Axon column to the conformance law. Axon layers are not trusted to
+  match: each mapped layer passes the same cases as the Nx kernel it replaces,
+  or falls back to the custom layer.
+- Record a decision for the Axon target.
+
+Done: every conformance family that passes on Nx passes on Axon, and the
+`DuplicateParameter` mutation is rejected there.
+
+### TL-63. Train and ship through Axon
+
+Depends: TL-44, TL-47, TL-62 · Labels: axon, model, import
+
+- Repeat the fine-tuning smoke test (TL-44) with Axon's training loop and a
+  stock optimiser, against the hand-written SGD result.
+- The artifact loads as an Axon model as well as an Nx function.
+  `mix tensorloom.import` takes `--target axon`.
+- `mix tensorloom.verify` checks the Axon form against the recorded vectors.
+
+Done: an imported M4 model fine-tunes through Axon's loop, and its parameters
+after N steps agree with the Nx result within the declared tolerance.
 
 ---
 
@@ -880,20 +967,24 @@ arXiv hosts no models. Research repositories have no standard entry point.
 - Several checkpoints for one paper: list them and require a choice.
 - Nothing found: say so and exit. Never guess from the paper text.
 
-Done: the three M4 targets resolve from their arXiv IDs to pinned records.
+Done: the three M4 targets resolve from their arXiv IDs to pinned records,
+and arXiv 2505.09388 lists the Qwen3 checkpoints and requires a choice.
 
 ### TL-46. Run untrusted model code in a sandbox
 
-Depends: TL-45 · Labels: import, security, decision
+Depends: TL-45 · Labels: import, security
 
 Capture executes the authors' Python. Pickle checkpoints execute code on load.
 
-- Decide the runtime (a container engine is the obvious candidate).
+- Docker is the runtime, and an import-time requirement.
 - No network after the download step, a read-only source tree, no host
   credentials, resource limits.
-- The environment is built from the repository's declared dependencies.
-  Decide which PyTorch versions are supported; export output differs between
-  versions. An unsupported requirement is a named failure.
+- The environment is built from the repository's declared dependencies, on
+  the pinned PyTorch version only. Code that needs another version is a named
+  failure.
+- The README states that policy and when to widen it: when a wanted model
+  cannot run on the pinned version, add that version with its own conformance
+  run, since export output differs between versions.
 - Safetensors by default. Pickle needs an explicit flag and loads in
   weights-only mode. Remote-code flags on hub loaders stay off.
 - Only the artifact (TL-47) leaves the sandbox.
