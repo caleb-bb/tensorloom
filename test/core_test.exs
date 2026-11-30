@@ -331,3 +331,84 @@ defmodule Tensorloom.BufferRewriteTest do
     end
   end
 end
+
+defmodule Tensorloom.PythonWorkerTest do
+  # One shared worker process: these tests observe its OS process.
+  use ExUnit.Case, async: false
+  alias Tensorloom, as: P
+
+  @root Path.expand("..", __DIR__)
+  @python Path.join(@root, ".venv/bin/python")
+
+  defp relu,
+    do: P.graph([P.input("x", P.tensor([2]))], [P.op("y", "relu", [P.ref("x")])], P.ref("y"))
+
+  defp worker_port do
+    Tensorloom.PythonWorker |> :sys.get_state() |> Map.fetch!(@python)
+  end
+
+  defp one_shot(action, payload) do
+    path =
+      Path.join(System.tmp_dir!(), "tensorloom-test-#{System.unique_integer([:positive])}.json")
+
+    File.write!(path, Tensorloom.JSON.encode(payload))
+
+    try do
+      System.cmd(@python, ["-m", "tensorloom.cli", action, path],
+        cd: @root,
+        env: [{"PYTHONPATH", Path.join(@root, "python")}],
+        stderr_to_stdout: true
+      )
+    after
+      File.rm(path)
+    end
+  end
+
+  test "the worker returns what the one-shot command prints" do
+    payload = %{"graph" => relu(), "lowering" => "native", "profile" => "eager"}
+    {source, 0} = one_shot("compile", payload)
+    assert P.compile(relu(), lowering: :native) == {:ok, source}
+
+    bad = %{
+      "graph" => relu(),
+      "lowering" => "native",
+      "profile" => "export",
+      "examples" => [[true, "a"]],
+      "path" => Path.join(System.tmp_dir!(), "tensorloom-unused.pt2"),
+      "dynamic_dims" => %{}
+    }
+
+    {message, 2} = one_shot("export", bad)
+
+    assert P.compile(relu(),
+             lowering: :native,
+             profile: :export,
+             example_inputs: bad["examples"],
+             path: bad["path"]
+           ) == {:error, [%{op: "compile", code: "backend-error", message: message}]}
+  end
+
+  test "requests reuse one Python process, which is replaced if it exits" do
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    port = worker_port()
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    assert {:ok, ^source} = P.compile(relu(), lowering: :native)
+    assert worker_port() == port
+
+    {_, 0} = System.cmd("kill", [Integer.to_string(os_pid)])
+    wait_closed(port, 200)
+
+    assert {:ok, ^source} = P.compile(relu(), lowering: :native)
+    refute worker_port() == port
+  end
+
+  defp wait_closed(port, tries) when tries > 0 do
+    if Port.info(port) == nil or
+         not Map.has_key?(:sys.get_state(Tensorloom.PythonWorker), @python) do
+      :ok
+    else
+      Process.sleep(50)
+      wait_closed(port, tries - 1)
+    end
+  end
+end

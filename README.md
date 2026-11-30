@@ -119,7 +119,11 @@ File.write!("artifacts/relu.py", source)
 
 Generated modules import `tensorloom`. For Python scripts, use
 `PYTHONPATH=python uv run --locked python your_script.py` from the repository root.
-Python APIs invoke the compiled Elixir validator, so run setup first.
+Python APIs invoke the compiled Elixir validator, so run setup first. Each
+Python process starts one long-lived Elixir worker on first use, and each
+Elixir VM starts one long-lived Python worker per interpreter for `compile/2`;
+both speak line-delimited JSON. `scripts/graph.exs` and
+`python -m tensorloom.cli` keep the one-shot form.
 
 ```python
 import torch

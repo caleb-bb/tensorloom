@@ -1,11 +1,13 @@
 """Source generation, input guards and a separately restricted export profile."""
 
 from pathlib import Path
+import atexit
 import copy
 import json
 import os
 import subprocess
 import tempfile
+import threading
 import torch
 from .kernels import DTYPES
 
@@ -19,33 +21,106 @@ class Diagnostic(ValueError):
         self.code, self.op, self.message = code, op, message
 
 
-def elixir(action, graph, *arguments):
-    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-        json.dump(graph, f, allow_nan=False)
-        f.flush()
-        env = dict(os.environ, MIX_ENV="dev")
-        proc = subprocess.run(
-            [
-                "mix",
-                "run",
-                "--no-compile",
-                "scripts/graph.exs",
-                action,
-                f.name,
-                *arguments,
-            ],
+# Graph actions run in Elixir (TL-23). Inside ``tensorloom.worker`` they go
+# back up the channel Elixir opened. Otherwise one long-lived
+# ``mix run scripts/graph.exs serve`` per Python process answers them, one
+# JSON line per request. ``scripts/graph.exs`` keeps the one-shot form.
+_channel = None
+_worker = None
+_worker_lock = threading.Lock()
+
+
+def use_channel(channel):
+    """Answer graph actions through the Elixir VM that started this process."""
+    global _channel
+    _channel = channel
+
+
+class _ElixirWorker:
+    def __init__(self):
+        self.owner = os.getpid()
+        self.stderr = tempfile.TemporaryFile("w+", encoding="utf-8")
+        self.proc = subprocess.Popen(
+            ["mix", "run", "--no-compile", "scripts/graph.exs", "serve"],
             cwd=ROOT,
-            env=env,
+            env=dict(os.environ, MIX_ENV="dev"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self.stderr,
             text=True,
-            capture_output=True,
+            encoding="utf-8",
         )
-    if proc.returncode:
+        if self.receive() != {"ready": True}:
+            self.fail("unexpected first line")
+
+    def alive(self):
+        return self.owner == os.getpid() and self.proc.poll() is None
+
+    def request(self, line):
         try:
-            failure = json.loads(proc.stdout)["diagnostics"][0]
-        except (ValueError, KeyError, IndexError):
-            raise Diagnostic("validator-failed", proc.stdout + proc.stderr) from None
-        raise Diagnostic(failure["code"], failure["message"], failure.get("op"))
-    return json.loads(proc.stdout)
+            self.proc.stdin.write(line + "\n")
+            self.proc.stdin.flush()
+        except OSError:
+            self.fail("")
+        return self.receive()
+
+    def receive(self):
+        line = self.proc.stdout.readline()
+        try:
+            return json.loads(line)
+        except ValueError:
+            self.fail(line)
+
+    def fail(self, seen):
+        """Stop the worker and report everything it printed."""
+        self.close()
+        self.stderr.seek(0)
+        raise Diagnostic(
+            "validator-failed", seen + self.proc.stdout.read() + self.stderr.read()
+        )
+
+    def close(self):
+        if self.proc.poll() is None:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+
+def _close_worker():
+    if _worker is not None and _worker.alive():
+        _worker.close()
+
+
+atexit.register(_close_worker)
+
+
+def elixir(action, graph, *arguments):
+    line = json.dumps(
+        {"action": action, "graph": graph, "args": list(arguments)}, allow_nan=False
+    )
+    if _channel is not None:
+        response = _channel.call(line)
+    else:
+        global _worker
+        with _worker_lock:
+            if _worker is None or not _worker.alive():
+                _worker = _ElixirWorker()
+            response = _worker.request(line)
+    if "ok" in response:
+        return response["ok"]
+    try:
+        failure = response["diagnostics"][0]
+    except (KeyError, IndexError, TypeError):
+        raise Diagnostic(
+            "validator-failed", response.get("crash", json.dumps(response))
+        ) from None
+    raise Diagnostic(failure["code"], failure["message"], failure.get("op"))
 
 
 def guard_inputs(specs, values, constraints):
