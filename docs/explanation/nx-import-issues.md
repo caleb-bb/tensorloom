@@ -61,6 +61,8 @@ M3 capture breadth TL-27 .. TL-38   (TL-27 and TL-28 first; the rest are paralle
 M4 real models     TL-39 .. TL-44
         |
 M5 arXiv front door TL-45 .. TL-51
+
+Deferred tooling   TL-60            (after TL-19 and TL-20; must finish before M5)
 ```
 
 MN was added after the first draft, so its IDs follow TL-51 and sit out of
@@ -167,49 +169,38 @@ titles claim JSON identity and rewrite stability in general.
 **Done when.** No adapter in that file returns a verdict, and each mutation is
 rejected.
 
-### TL-59. Add a `CLAUDE.md` operational contract for agents
+### TL-59. Finish the `CLAUDE.md` operational contract for agents
 
 - **Labels:** process, docs
 - **Depends on:** TL-01, TL-04
 
-**Problem.** The repository has no agent instructions. Most of this backlog
-will be carried out by coding agents, and the rules that keep the laws
-meaningful (law first, thin adapters, never loosen a tolerance) are exactly
-the ones an agent under pressure to turn a suite green will break.
+**Problem.** A draft `CLAUDE.md` exists at the repository root. It was written
+before CI and the law-first contributor rule existed, so two of its sections
+are marked provisional, and no human has reviewed it. Most of this backlog will
+be carried out by coding agents, and the rules that keep the laws meaningful
+(law first, thin adapters, never loosen a tolerance) are the ones an agent
+trying to turn a suite green will break.
 
-**Scope.** A root `CLAUDE.md` holding only always-on rules, with task-specific
-detail in path-scoped rule files. Contents:
+**Scope.**
+- Human review of the draft.
+- Retire each provisional section when its end condition is met. The section
+  names its own condition: "Quality Gates" ends with TL-01, "Order of Work"
+  ends with TL-04. The change that lands each of those issues rewrites the
+  section and removes the notice.
+- Move task-specific detail into path-scoped files under `.claude/rules/`:
+  laws and adapters, capture, the registry, documentation and Canon.
+- A session-start hook that installs the toolchain pinned in `.tool-versions`
+  and `.python-version`, so an agent session and CI agree.
+- A hook or rule file that loads the LawSpec prelude, replacing the "never
+  write a `prelude.` name from memory" rule with something checkable.
+- Decide whether Canon should parse `CLAUDE.md` or ignore it as it ignores
+  `README.md`. This was not tested: the Canon CLI crashed in the drafting
+  session.
+- Replace backlog IDs in the file with GitHub issue links as issues are cut.
+- Add the tolerance table to the trigger list once TL-52 lands.
 
-- **Authority.** `graph_notation.txt` and `canonical_decisions.yaml` are
-  normative. Where code disagrees, flag it; do not silently follow the code.
-- **Context loading.** Always: `README.md`, `graph_notation.txt`. By trigger:
-  the relevant `.lawspec` file and LawSpec manifest when touching a covered
-  module; `priv/operations.json` and `docs/reference/pytorch-comparison.md`
-  when adding or changing an op; the tolerance table (TL-52) when touching a
-  kernel.
-- **Order of work.** Law, then generated tests and stubs, then adapter, then
-  implementation, then a mutation the law rejects (TL-04).
-- **Red-suite classification.** Fix the implementation when the law is right;
-  change the law first when the contract changes; stop and ask otherwise.
-- **Never, without approval:** loosen or add a tolerance row, widen a declared
-  input domain's exclusions, drop a case from a law's domain, put an assertion
-  or verdict in an adapter, edit a generated file, skip a test, add a silent
-  fallback between capture methods or lowerings, or densify, promote or guess
-  where the profile says to raise a diagnostic.
-- **Quality gates.** The exact commands, and what verify's exit codes 1 and 2
-  mean. Run LawSpec through the npm scripts only.
-- **Toolchain.** Versions come from `.tool-versions`, `.python-version` and the
-  lockfiles. Change the pins, never the scripts around them.
-- **Stop and ask.** Changes to the graph format, the registry schema, the
-  public API in `lib/tensorloom.ex`, a decision record, or the trust boundary.
-- **Registry rule.** A new op is one registry entry, one kernel per backend and
-  one law. Docs that enumerate ops or models are regenerated or updated in the
-  same change.
-- **Pull requests.** One issue per branch; the description names the issue.
-
-**Done when.** The file exists, is short enough to stay always-loaded, and a
-session-start hook installs the pinned toolchain so an agent session and CI
-agree.
+**Done when.** No provisional notice remains, the "Provisional Sections"
+section is deleted, and the file is short enough to stay always-loaded.
 
 ---
 
@@ -1297,6 +1288,62 @@ sources.
 
 **Done when.** A reader with Elixir installed and no PyTorch knowledge can run
 an already-imported artifact, and a reader with both can import a new one.
+
+---
+
+## Deferred tooling: typespecs and dialyzer
+
+**Decision (2026-11-30).** Do not adopt "every public function has a `@spec`"
+or a dialyzer gate yet. `lib/` has no `@spec` lines today. `CLAUDE.md` lists
+both under "Deferred Rules" and points here.
+
+**Why wait.** The public types are about to change. The Nx backend adds tensor
+values, a state contract and a second compile target. Specs written now would
+describe the JSON-map API alone and be rewritten within one milestone.
+
+**When to start.** Cut TL-60 when both of these have merged:
+
+- TL-19, the emitted Nx module. The runtime contract from TL-07 is then fixed
+  in code.
+- TL-20, gradients. The last public entry point of the backend then exists.
+
+**Start earlier if** either of these happens first:
+
+- Code outside this repository begins calling the Elixir API. The import
+  command (TL-48) and the artifact loader (TL-47) are the first such callers,
+  so TL-60 must be finished before M5 regardless.
+- A defect reaches review that a type check would have caught, such as a
+  diagnostic returned in the wrong shape or a state map keyed inconsistently.
+  Record the instance in the issue.
+
+**Do not start because** an unrelated change touched a function. Until TL-60,
+a contributor may add a `@spec` to a new function and must not retrofit others.
+
+### TL-60. Add typespecs and a dialyzer gate
+
+- **Labels:** elixir, infra, process
+- **Depends on:** TL-01, TL-19, TL-20
+
+**Scope.**
+- Name the shared types once, each with a `@typedoc`: graph, region, value
+  expression, value type, tensor type, state entry, operation, diagnostic,
+  the `{:ok, _} | {:error, [diagnostic]}` result, and the Nx runtime's params,
+  buffers and options.
+- The JSON-map value model stays (`ref:DEC-graph`). Types describe string-keyed
+  maps; this issue does not introduce structs.
+- A `@spec` on every public function in `lib/`, written against those types.
+  `term()` only where the module cannot know the shape.
+- Add dialyzer as a development dependency, with the PLT cached in CI.
+- Exclude compiler-owned code under `generated/` and `test/support/`.
+- Roll out in two steps: reporting only, then blocking once the baseline is
+  zero warnings. No ignore file without a recorded reason per entry.
+- Update `CLAUDE.md`: move both rules from "Deferred Rules" into an always-on
+  section, add the dialyzer command to the gates, and delete the deferred
+  entries.
+
+**Done when.** Dialyzer runs clean and blocking in CI, every public function in
+`lib/` has a spec, and `CLAUDE.md` no longer has a "Deferred Rules" entry for
+either.
 
 ---
 
