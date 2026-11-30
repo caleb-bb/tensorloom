@@ -45,7 +45,7 @@ and weights.
 | M5 arXiv front door | TL-45 to TL-51 | Nothing maps a paper to a model |
 | Deferred | TL-60 | No typespecs, no dialyzer |
 
-Order: M0, then TL-52 and TL-53, then M1. M3 can start once TL-27 is agreed
+Order: M0, then TL-23, TL-52 and TL-53, then M1. M3 can start once TL-27 is agreed
 and runs in parallel with M1, checked on the PyTorch backend. M4 needs M1 to
 M3. TL-62 can start once M1 is done; TL-63 follows TL-44. M5 needs M4.
 
@@ -83,8 +83,8 @@ Depends: none · Labels: infra
 - Make verify build the dev environment, or run `mix compile` first. Python
   calls Elixir through `mix run --no-compile` under dev, so it can test stale
   Elixir.
-- Find out whether LawSpec emits formatted Elixir tests. If it does, or once
-  they are excluded from `.formatter.exs`, gate on `mix format --check-formatted`.
+- Gate on `mix format --check-formatted`. LawSpec's generated Elixir tests pass
+  it as emitted (checked 2026-11-30).
 - Decide whether `lawspec fmt --check` is a gate. One committed law file fails it.
 - Upload `artifacts/verification-summary.json`.
 - Rewrite the "Gates" section of `CLAUDE.md` from the workflow.
@@ -156,9 +156,11 @@ Depends: TL-01, TL-04 · Labels: process, docs
 
 - Retire each provisional section with the item that ends it: "Gates" with
   TL-01, "Order of work" with TL-04.
-- A session-start hook that installs the toolchain pinned in `.tool-versions`
-  and `.python-version`. The cloud environment used to draft the file refused
-  `repo.hex.pm` and `builds.hex.pm`; the hook needs both allowed.
+- Commit the cloud setup script. It exists only in the maintainer's personal
+  cloud environment today. It installs the toolchain pinned in
+  `.tool-versions`, needs `repo.hex.pm` and `builds.hex.pm` allowed, and must
+  name a CA bundle for Hex (`HEX_CACERTS_PATH`): without one, `mix deps.get`
+  fails on a fresh container with "Unknown CA".
 - A hook or rule that loads the LawSpec prelude.
 - Path-scoped `.claude/rules/` files, only where the always-on text would
   otherwise grow.
@@ -214,7 +216,8 @@ anything.
 
 - Mutation: a kernel wrapped to add a fixed multiple of the tolerance to one
   output element. The law must reject it, per dtype and engine row.
-- The same at model level: perturb one intermediate op in a multi-layer graph.
+- The model-level form of this mutation belongs to TL-39, which owns the
+  whole-model law.
 - Headroom report on every run: per op, dtype and engine, the largest observed
   error as a fraction of its bound.
 - Ratchet: a row whose bound exceeds the largest observed error by more than a
@@ -295,7 +298,7 @@ one weight byte makes verification fail.
 
 ### TL-58. Determinism and cross-engine agreement
 
-Depends: TL-52 · Labels: laws, numerics, nx
+Depends: TL-17, TL-19, TL-52 · Labels: laws, numerics, nx
 
 - Repeatability law: one engine, one machine, same inputs give bit-identical
   results. Where an engine cannot promise that, record the exception and the
@@ -384,7 +387,7 @@ diagnostic.
 
 ### TL-10. Elementwise, comparison and logical kernels
 
-Depends: TL-09 · Labels: nx, ops
+Depends: TL-09, TL-17 · Labels: nx, ops
 
 Ops: `abs`, `add`, `sub`, `mul`, `div`, `neg`, `pow`, `exp`, `log`, `sqrt`,
 `relu`, `sigmoid`, `tanh`, `maximum`, `minimum`, `eq`, `ge`, `gt`, `le`, `lt`,
@@ -400,7 +403,7 @@ Done: these ops' rows of the shape and dtype law pass on Nx.
 
 ### TL-11. Shape and layout kernels
 
-Depends: TL-09 · Labels: nx, ops
+Depends: TL-09, TL-17 · Labels: nx, ops
 
 Ops: `reshape`, `permute`, `transpose`, `slice`, `select`, `cat`, `stack`,
 `pad`, `empty_sequence`.
@@ -414,7 +417,7 @@ case, and values pass.
 
 ### TL-12. Reduction and matrix-product kernels
 
-Depends: TL-09 · Labels: nx, ops
+Depends: TL-09, TL-17 · Labels: nx, ops
 
 Ops: `sum`, `mean`, `prod`, `var`, `amax`, `amin`, `amax_or_zero`,
 `reduce_max`, `all`, `matmul`, `grouped_matmul`, `batch_count`.
@@ -429,7 +432,7 @@ regression rows.
 
 ### TL-13. Indexing and window kernels
 
-Depends: TL-11 · Labels: nx, ops
+Depends: TL-11, TL-17 · Labels: nx, ops
 
 Ops: `gather`, `index_rows`, `unfold`, `pool_values`, `pool_indices`,
 `pool_divisor`, `causal_mask`.
@@ -444,7 +447,7 @@ Done: the expanded conv, max-pool and average-pool cases pass.
 
 ### TL-14. Control flow: `branch` and `loop`
 
-Depends: TL-09 · Labels: nx, ops
+Depends: TL-09, TL-17 · Labels: nx, ops
 
 - `branch` evaluates exactly one region. The predicate is a Bool scalar or a
   rank-zero Bool tensor.
@@ -458,7 +461,7 @@ regions.
 
 ### TL-15. Effects: buffer writes, training mode, randomness
 
-Depends: TL-07, TL-09 · Labels: nx, ops
+Depends: TL-07, TL-09, TL-17 · Labels: nx, ops
 
 - `copy_buffer` writes into `new_buffers`; later reads in the run see it.
 - `training` reads `opts[:training]`.
@@ -473,7 +476,7 @@ Done: `BatchState` passes, including successive updates and eval mode.
 
 ### TL-16. Input guards and symbolic-dimension constraints
 
-Depends: TL-09 · Labels: nx
+Depends: TL-09, TL-17 · Labels: nx
 
 Generated PyTorch modules call `guard_inputs`. Nx needs the same checks and
 codes.
@@ -511,7 +514,7 @@ families green.
 
 ### TL-18. Library operations on Nx: expanded, then fused
 
-Depends: TL-10 to TL-13 · Labels: nx, ops
+Depends: TL-10 to TL-15 · Labels: nx, ops
 
 The 13 library ops (`linear`, `softmax`, `attention`, `conv2d`, `max_pool2d`,
 `avg_pool2d`, `layer_norm`, `batch_norm`, `embedding`, `dropout`, `rnn_cell`,
@@ -695,7 +698,7 @@ operators and let layers fall out.
 
 ### TL-27. Capture through `torch.export` and core-ATen decomposition
 
-Depends: none · Labels: capture, python
+Depends: none · Labels: capture, python, decision
 
 `capture.py` matches about a dozen module classes and maps 37 ATen names.
 `ExportedProgram.run_decompositions()` lowers an exported model to the core
@@ -757,7 +760,7 @@ registry, one kernel per backend and no test code.
 
 ### Operation batches TL-30 to TL-35
 
-Each depends on TL-29. Each op is done when it passes the template law on
+Each depends on TL-28 and TL-29. Each op is done when it passes the template law on
 PyTorch and Nx. The lists are provisional until TL-28 reports.
 
 | Item | Batch | Examples and decisions |
@@ -814,7 +817,7 @@ compared with PyTorch on fixed inputs. Run TL-28 on each first.
 
 ### TL-39. Whole-model law and comparison tool
 
-Depends: TL-17, TL-21, TL-52 · Labels: laws, numerics, tooling
+Depends: TL-17, TL-18, TL-21, TL-52 · Labels: laws, numerics, tooling
 
 Per-op agreement does not imply whole-model agreement, and a wrong op is hard
 to find from final logits. A tolerance tuned until the model passes is not
@@ -834,13 +837,16 @@ evidence.
   Assert it only where the reference margin exceeds the model bound, and
   report how many inputs that excluded.
 
-Done: the MLP fixture is the first registered model, and the model-level
-mutation from TL-53 is located at the perturbed op.
+- Mutation: perturb one intermediate op in a multi-layer graph by a fixed
+  multiple of its tolerance. The law must reject it.
+
+Done: the MLP fixture is the first registered model, and the mutation is
+located at the perturbed op.
 
 ### TL-40 to TL-42. Target models
 
-Each depends on TL-39 and is done when it passes the whole-model law from raw
-inputs.
+Each depends on TL-19, TL-28 and TL-39, and is done when it passes the
+whole-model law from raw inputs.
 
 | Item | Target | Also depends on | Notes |
 | --- | --- | --- | --- |
@@ -936,7 +942,7 @@ Done: every conformance family that passes on Nx passes on Axon, and the
 
 ### TL-63. Train and ship through Axon
 
-Depends: TL-44, TL-47, TL-62 · Labels: axon, model, import
+Depends: TL-44, TL-47, TL-48, TL-62 · Labels: axon, model, import
 
 - Repeat the fine-tuning smoke test (TL-44) with Axon's training loop and a
   stock optimiser, against the hand-written SGD result.
@@ -994,7 +1000,7 @@ during import does neither, and the import reports the attempt.
 
 ### TL-47. The packaged model artifact
 
-Depends: TL-22 · Labels: format, import
+Depends: TL-19, TL-22 · Labels: format, import
 
 One directory or archive holding:
 
@@ -1012,7 +1018,7 @@ covers both rejections.
 
 ### TL-48. The import command
 
-Depends: TL-45, TL-46, TL-47, TL-61 · Labels: import, elixir
+Depends: TL-40, TL-41, TL-42, TL-45, TL-46, TL-47, TL-61 · Labels: import, elixir
 
 ```bash
 mix tensorloom.import arxiv:NNNN.NNNNN --checkpoint NAME --out models/name
@@ -1041,7 +1047,7 @@ Done: each failure class has a fixture model and a snapshot of its report.
 
 ### TL-50. Licence and provenance
 
-Depends: TL-47 · Labels: import
+Depends: TL-47, TL-48 · Labels: import
 
 - Record the code licence and the weight licence separately.
 - Write no artifact when no licence is found, unless overridden.

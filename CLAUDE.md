@@ -14,7 +14,8 @@ Rules for every task. `README.md` covers setup and the API; `graph_notation.txt`
 covers semantics. Read both first.
 
 `TL-nn` names an item in `docs/explanation/nx-import-issues.md` and is GitHub
-issue `#nn`. Read only the item you are working on and its dependencies.
+issue `#nn`. The issue is the current text; the document is the plan as filed.
+Read only the issue you are working on and its dependencies.
 
 ## Authority
 
@@ -78,8 +79,9 @@ workflow's exact steps. Until then these commands, executed by hand on
 2026-11-30, are the gates.*
 
 Fresh checkout (Node ≥ 22, uv, and the versions in `.tool-versions`):
-`npm ci`, `mix local.hex --force`, `npm run setup`. In Claude Code on the web
-the environment's setup script does this.
+`npm ci`, `mix local.hex --force`, `npm run setup`. The maintainer's
+"Tensorloom" cloud environment has a setup script that does this; it is not in
+the repository yet (TL-59).
 
 Before every push:
 
@@ -129,9 +131,11 @@ this list that the item does not name still needs asking.
 
 ## Conventions
 
-- Elixir public functions return `{:ok, value}` or
-  `{:error, [%{op:, code:, message:}]}`. Public transformations validate their
-  input and output. Python raises `Diagnostic(code, message, op)`.
+- Fallible Elixir public functions (`validate`, `infer`, `expand`, `collapse`,
+  `resolve`, `encode`, `decode`, `compile`) return `{:ok, value}` or
+  `{:error, [%{op:, code:, message:}]}`, and validate their input and output.
+  The builders (`tensor`, `op`, `graph` and the like) return plain maps.
+  Python raises `Diagnostic(code, message, op)`.
 - Documents under `docs/` start with `id`, `kind`, `title` frontmatter and cite
   only references that exist in `canonical_refs.yaml` or
   `canonical_decisions.yaml`.
