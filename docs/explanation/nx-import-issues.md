@@ -534,7 +534,16 @@ compiled by wrapping it. No Elixir source emitter is needed for static graphs.
 - Guards (TL-16) read shapes, which are static under tracing.
 - A tensor-predicate `branch` and a convergence `loop` need `cond` and
   `while`, which exist only inside `defn`. Write small `defn` helpers that
-  take the region closures (**verify** that closures are accepted there).
+  take the region closures. Read from Nx source and tests, not yet run:
+  - `defn` accepts anonymous-function arguments and calls them.
+  - A `defn` called while a trace is active runs inline, so the interpreter
+    can call the helpers mid-trace.
+  - `cond` traces every branch and runs one. Branches may use outer tensors.
+  - A `while` body may not touch any tensor from outside the loop, and must
+    return the same shape, type and names it was given. The graph's `loop`
+    already carries one structured value and nothing else. The helper must
+    add the pass counter, and any buffers and random key the body uses, to
+    that state.
 - Report `loop-budget` and out-of-range indices with
   `Nx.Defn.Kernel.runtime_raise/1`.
 - Emit Elixir source only if the helper approach fails, and record why.
