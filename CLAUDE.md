@@ -1,309 +1,152 @@
 <!--
-CLAUDE.md — Operational Contract for Tensorloom
-Maintainer metadata:
-  drafted 2026-11-30 from a read of the repository; not yet reviewed by a human.
-  The gate commands below come from README.md and scripts/*.mjs. They were not
-  executed when this file was drafted: the drafting session had no Elixir
-  toolchain, and the pinned Canon CLI crashed there (see Known Defects).
-  Backlog IDs (TL-nn) refer to docs/explanation/nx-import-issues.md. They are
-  not GitHub issue numbers. When an item is cut as a GitHub issue, replace the
-  TL-nn reference here with the issue link.
+Maintainer notes (HTML comments are stripped before injection).
+Drafted and self-reviewed 2026-11-30. No human review yet.
+Checked by running: `lawspec check` passes for both manifests; the Canon CLI
+segfaults on untouched main (Node 22.23.5, Linux container).
+Not run, for lack of Erlang/Elixir in the drafting session: setup, generate,
+verify, mix test, mix format. The Gates section is read from README.md,
+scripts/*.mjs and python/tensorloom/compiler.py.
 -->
 
 # CLAUDE.md — Operational Contract for Tensorloom
 
-This file governs how you work on Tensorloom. The README says what the project
-is; `graph_notation.txt` says what a graph means. This file says what you must
-do. Read all three before making changes.
+Rules for every task. `README.md` covers setup and the API; `graph_notation.txt`
+covers semantics. Read both first.
 
-It holds only rules that apply to every task. Task-specific detail belongs in
-path-scoped files under `.claude/rules/`, which do not exist yet.
-
----
+`TL-nn` names an item in `docs/explanation/nx-import-issues.md`, a draft backlog.
+These are not GitHub issue numbers. Read only the item you are working on and
+its dependencies.
 
 ## Authority
 
-When sources disagree, the higher one wins and you flag the disagreement.
-Do not silently follow the lower one.
+- `canonical_decisions.yaml` is normative (`ref:DEC-…`).
+- Laws, notation, docs and code must agree with it and with each other. On any
+  disagreement, stop and flag it. Do not pick a side silently.
+- If this file contradicts the code or scripts, stop and flag that too.
+- A *Provisional* note is binding until its end condition is met. If the
+  condition is met and the note is still here, flag it.
 
-1. `canonical_decisions.yaml` — recorded decisions, cited as `ref:DEC-…`.
-2. `graph_notation.txt` — the normative semantics.
-3. The `.lawspec` contracts in `laws/` and `python/laws/`.
-4. The code.
+## Layout
 
-This file governs process, not semantics. If it contradicts what the code or
-scripts do, this file wins; flag the discrepancy. If two normative sources
-contradict each other, stop and ask.
+| | Elixir frontend | Python backend |
+|---|---|---|
+| Manifest | `lawspec.edn` | `python/lawspec.edn` |
+| Laws | `laws/*.lawspec` | `python/laws/conformance.lawspec` |
+| Adapters | `lib/tensorloom/law_adapters.ex` | `python/tensorloom/law_native.py`; types in `law_domain.py`; generators in `law_generators.py` |
+| Other authored tests | `test/core_test.exs` | none — do not add pytest files |
 
----
+- Each function and data type a law declares is bound to authored code under
+  `:native-bindings` in its manifest. A new one needs a binding there.
+- `priv/operations.json` is the only list of operations. Both runtimes read it.
+- Build output, git-ignored — never edit or commit: `generated/`,
+  `test/support/`, `test/*_lawspec_test.exs`, `python/lawspec_generated/`,
+  `python/lawspec_tests/`, `artifacts/`, `.lawspec/`.
 
-## Context Loading
+## Order of work
 
-### Always load before any task
-- `README.md` — setup, commands, public API.
-- `graph_notation.txt` — values, state, control flow, rewrites.
+*Provisional until TL-04 merges. That change replaces this section with a
+pointer to its contributor document.*
 
-### Load by trigger
+For any behaviour change:
 
-| When you are about to... | Load |
-|---|---|
-| Add or change an operation | `priv/operations.json` (the entry and one similar entry); `docs/reference/pytorch-comparison.md`; the kernel in `python/tensorloom/kernels.py`; the shape rule in `lib/tensorloom/shape.ex` and `inference.ex` |
-| Change a module that a law covers (`lib/`, `python/tensorloom/`, `priv/operations.json`) | The covering `.lawspec` file; its manifest (`lawspec.edn` or `python/lawspec.edn`); `docs/reference/law-owned-conformance.md` |
-| Write or change a law or an adapter | An existing law of the same kind; `lib/tensorloom/law_adapters.ex` or `python/tensorloom/law_native.py`; the "Adapters" rules below |
-| Touch capture | `python/tensorloom/capture.py`; the `imports` field of the registry entries involved; `ref:DEC-import` |
-| Touch expand, collapse or resolve | `lib/tensorloom/rewrite.ex` and `library.ex`; the "Rewrites" section of the notation |
-| Change the JSON graph format or the registry schema | Stop and ask first (see below). Then both runtimes' readers. |
-| Add or change a document under `docs/` | An existing document's frontmatter; `canon.yaml`; `canonical_refs.yaml` for any `ref:` you cite |
-| Work on the Nx backend or model import | `docs/explanation/nx-import-issues.md`, the issue you are implementing and its dependencies |
+1. Write or extend the law and its bounded domain. Stop for review of the law
+   diff unless told to proceed.
+2. `npm run generate`.
+3. Write the adapter: build inputs, call the public API, return observations.
+   No assertions, no boolean verdicts, no fixture narrower than the law's title.
+4. Implement.
+5. For a new law, add a mutation it must reject.
+6. Run the gates. Iterate on the implementation, not the law.
 
----
+A new operation is one registry entry, its shape rule, a kernel per lowering
+and a law. A change to the registry schema or the JSON graph format lands in
+both runtimes together.
 
-## Order of Work
+Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file, never
+from memory.
 
-> **Provisional.** Drafted ahead of backlog item TL-04, which will define this
-> rule in a contributor document. **Ends when TL-04 merges:** replace this
-> section with a pointer to that document and delete this notice. Until then,
-> this section is binding as written.
+## Red suite
 
-Laws are the contract; code satisfies it. For any behaviour change:
+1. The law is right per the decisions and notation → fix the implementation.
+2. The user changed the contract → change the law first, then the code. Say so
+   in the PR.
+3. Otherwise → stop and ask. Loosening anything to reach green is this case.
 
-1. **Spec.** The user describes the change.
-2. **Law first.** Write or extend the `.lawspec` contract and its bounded
-   domain before touching the implementation. If the change is non-trivial,
-   push the law diff for review and stop for approval.
-3. **Generate.** `npm run generate` produces the tests and adapter stubs.
-4. **Adapter.** It exposes the code and returns observations. Nothing more.
-5. **Implement** against the reviewed law.
-6. **Mutation.** Add a deliberately wrong variant that the law must reject.
-7. **Run the gates.** Iterate on the implementation, not the law, until green.
+## Gates
 
-A law written after the implementation encodes what the code did, not what it
-should do.
+*Provisional until TL-01 merges. That change replaces this section with the CI
+workflow's exact steps. These commands were read from the README and scripts;
+the author of this file has not executed them.*
 
-### Adapters
+Fresh checkout (Node ≥ 22, uv, and the versions in `.tool-versions`):
+`npm ci`, `mix local.hex --force`, `npm run setup`.
 
-- No assertions and no boolean verdicts. The law owns the comparison.
-- No fixed fixture that makes the law's domain smaller than its title claims.
-- An adapter may build inputs, call the public API and return what it saw.
-
-Some existing adapters break these rules (see Known Defects). Do not copy them.
-
----
-
-## When the Suite Is Red
-
-Classify before reacting:
-
-1. The law asserts behaviour the notation says is **correct** → fix the
-   implementation. Do not edit the law.
-2. The law asserts behaviour the user says **should change** → change the law
-   first, then the implementation. State the contract change in the PR.
-3. **Neither** → stop and ask.
-
-If you are loosening something to get to green, you are almost certainly in
-case 3.
-
----
-
-## Never Without Explicit Approval
-
-- Loosen a tolerance, add a tolerance row, or change which side is the
-  reference in a comparison.
-- Narrow a law: remove a case from its domain, widen an input exclusion, lower
-  a generation budget, or drop an example row.
-- Put an assertion or verdict in an adapter.
-- Skip, tag out or delete a test or a mutation.
-- Edit a generated file. `generated/`, `test/support/`, `test/*_lawspec_test.exs`,
-  `python/lawspec_generated/` and `python/lawspec_tests/` are git-ignored
-  build output. Change the `.lawspec` source or the adapter and regenerate.
-- Add a silent fallback: between capture methods, between lowerings, or from a
-  failing path to an approximate one.
-- Guess where the profile says to refuse. Unsupported dtypes, devices, layouts,
-  operators and mutations raise a named diagnostic with the operation ID. Do
-  not densify, promote, truncate or drop.
-- Write any verdict other than `pending` under `canonical_vetting/`, or
-  hand-edit a digest there. Vetting is a human sign-off.
-- Change a pinned version in `.tool-versions`, `.python-version`,
-  `package.json`, `pyproject.toml`, `mix.exs` or a lockfile.
-
----
-
-## Quality Gates
-
-> **Provisional.** Drafted ahead of backlog item TL-01, which adds CI. These
-> commands were read from the README and scripts and were not run when this
-> file was drafted. **Ends when TL-01 merges:** replace the command list with
-> the exact steps the CI workflow runs, name the workflow file as the source of
-> truth, and delete this notice. If a command here fails for a reason unrelated
-> to your change, report it; do not work around it.
-
-Run before every push, from the repository root:
+Before every push:
 
 ```bash
-npm run verify
-```
-
-```bash
-mix test
-```
-
-```bash
+mix compile                    # Python calls the dev build with --no-compile; without this it tests stale Elixir
+npm run verify                 # regenerates, runs both LawSpec components, then Canon
+mix test                       # adds the authored ExUnit tests
 mix format --check-formatted
 ```
 
-- `npm run setup` must have run once in the checkout. Python calls the compiled
-  Elixir validator and Elixir calls `.venv/bin/python`, so neither half works
-  alone.
-- `mix test` needs the generated tests. Run `npm run generate` after changing
-  any `.lawspec` file or manifest.
-- `npm run verify` exit codes: **0** everything passed; **1** a definition or
-  test failed; **2** executable checks passed and Canon is nonpassing. Exit 2
-  is the expected state while human review is pending. It is not yours to fix
-  (see the vetting rule above). Read `artifacts/verification-summary.json` to
-  confirm the executable checks passed.
-- Use `npm run verify -- --cached` only while iterating. The run you report
-  must be a fresh one.
-- Run LawSpec and Canon through the npm scripts. Never `npx`, which can resolve
-  a different version from the pinned one.
-- No Python formatter or linter is configured. Match the surrounding style.
+- `npm run verify` exits **0** (all passed), **2** (tests passed, Canon review
+  pending — the expected state) or **1** (a definition or test failed, or the
+  Canon CLI crashed). On 1, read the console: a
+  `<component>: LawSpec native execution passed` line for both components
+  means the failure is Canon's.
+- `npm run verify -- --cached` is for iterating. Report a fresh run.
+- Invoke LawSpec and Canon through the npm scripts or
+  `node node_modules/<tool>/bin/<tool>.mjs`. Never `npx`.
+- Without Erlang/Elixir, the only check that runs is
+  `node node_modules/lawspec/bin/lawspec.mjs check --config <manifest>`.
+- Report each gate as passed, failed or not run. Never infer a pass. Results
+  are sampled or finite evidence: give case counts and the domain, and do not
+  write "proven".
+- No Python formatter is configured.
 
-Report results as they are. Say which commands you ran and which you could not.
+## Stop and ask before you
 
----
+- loosen a tolerance, narrow a law (domain, cases, example rows, generation
+  budget), or skip or delete a test or mutation;
+- add a fallback between capture methods or lowerings, or guess where the
+  profile refuses. Unsupported dtypes, devices, layouts, operators and
+  mutations raise a named diagnostic with the operation ID;
+- change the JSON graph format, the registry schema, or anything exported from
+  `lib/tensorloom.ex` or `python/tensorloom/__init__.py`;
+- widen the profile (dtype, device, layout) or add a dependency;
+- change a pinned version (`.tool-versions`, `.python-version`, `package.json`,
+  `pyproject.toml`, `mix.exs`, lockfiles);
+- add or change a decision, or touch `canonical_vetting/`. Vetting is a human
+  sign-off; never set a verdict;
+- replace or bypass the PyTorch reference, or move a comparison out of a law;
+- act on a task that reads two ways, or that touches a Known Hazard.
 
-## Evidence, Not Proof
+## Conventions
 
-Tests here are sampled or finitely exhaustive evidence. When you report a
-result, say which: how many cases, over what domain, on which engine. Do not
-write "verified" or "proven" for a passing property test. The PyTorch reference
-and the adapters are trust boundaries; name them when they matter.
+- Elixir public functions return `{:ok, value}` or
+  `{:error, [%{op:, code:, message:}]}`. Public transformations validate their
+  input and output. Python raises `Diagnostic(code, message, op)`.
+- Documents under `docs/` start with `id`, `kind`, `title` frontmatter and cite
+  only references that exist in `canonical_refs.yaml` or
+  `canonical_decisions.yaml`.
+- When a change adds to something a document lists or counts (operations,
+  modules, law families, case counts), update that document in the same
+  change. Propose edits for anything else your change makes stale.
+- One issue per branch, cut from `main`. The PR description names the issue.
+- Not in force until TL-60: `@spec` on every public function, and dialyzer. You
+  may spec a function you add. Do not retrofit, and do not add the tooling.
 
----
+## Known hazards
 
-## Two Runtimes, One Registry
+Flag these. Do not silently fix, copy or work around them.
 
-- `priv/operations.json` is the single source for operation names, arity,
-  effects, lowerings and capture mappings. Do not hard-code an operation list
-  anywhere else.
-- A change to the registry schema or the JSON graph format lands in Elixir and
-  Python in the same change.
-- A new operation is one registry entry, one kernel per backend, one shape
-  rule and one law.
-- Public Elixir functions return `{:ok, value}` or `{:error, diagnostics}`,
-  each diagnostic carrying an operation ID and a code. Keep that shape.
-
----
-
-## LawSpec Source
-
-Never write a `prelude.` name, or any LawSpec syntax, from memory. Copy the
-form from an existing `.lawspec` file in this repository, or from the LawSpec
-documentation at the pinned tag (v0.31.0). `npm run verify` checks definitions
-first; run it before building on a new definition.
-
----
-
-## When to Stop and Ask
-
-- **Ambiguous scope** — the task reads more than one way and the readings touch
-  different modules.
-- **Format or schema change** — the JSON graph format, the registry schema, or
-  a LawSpec manifest's bindings.
-- **Public API change** — anything exported from `lib/tensorloom.ex` or
-  `python/tensorloom/__init__.py`.
-- **Decision records** — adding, changing or superseding an entry in
-  `canonical_decisions.yaml`. Propose the text; do not write it unasked.
-- **Trust boundary** — replacing or bypassing the PyTorch reference, or moving
-  a comparison out of a law.
-- **Profile widening** — admitting a new dtype, device or layout.
-- **New dependency** in any of the three ecosystems.
-- **Known-defect adjacency** — the task touches an item in Known Defects.
-- **A provisional section whose end condition has been met** but which is
-  still in this file. Flag it; see below.
-
----
-
-## Branches and Pull Requests
-
-- One issue per branch, cut from the default branch.
-- The PR description names the issue it closes.
-- Do not open a PR unless asked.
-
----
-
-## Documentation Protocol
-
-After any change to architecture, public API, the registry, conventions or
-tooling:
-
-1. Check `README.md`, `graph_notation.txt`, the files under `docs/` and this
-   file for stale statements.
-2. Propose the specific edits.
-3. Make the approved edits before closing the task.
-
-**Enumeration rule.** Where a document lists things (operations, supported
-modules, law families, case counts, imported models), a change that adds one
-updates the list in the same change. Case counts in the README and
-`docs/reference/validation.md` are quoted numbers; re-run and re-quote them.
-
-Documents under `docs/` carry frontmatter (`id`, `kind`, `title`) and cite
-decisions as `ref:DEC-…`. Only cite a reference that exists in
-`canonical_refs.yaml` or `canonical_decisions.yaml`.
-
----
-
-## Deferred Rules
-
-These are deliberately **not** in force. Do not apply them early, and do not
-add the tooling as a side effect of other work.
-
-- **Typespecs on every public function.** `lib/` has no `@spec` today.
-- **Dialyzer as a gate.**
-
-Both start with backlog item TL-60, which is triggered when the Nx backend is
-written (TL-19 and TL-20 merged). When TL-60 merges, move the rules it defines
-out of this section into an always-on section and delete the entries here.
-
-You may write a `@spec` on a function you are adding if it helps. Do not
-retrofit specs across existing modules before TL-60.
-
----
-
-## Provisional Sections
-
-Two sections above are marked **Provisional**, each with an end condition.
-
-- A provisional section is binding until its end condition is met.
-- The change that meets the end condition also rewrites the section and removes
-  the notice. That edit is part of the issue's scope, not a follow-up.
-- If you find a provisional section whose end condition is already met, do not
-  follow it blindly and do not rewrite it yourself. Flag it and ask.
-- This section is deleted when no provisional notice remains.
-
-Backlog item TL-59 tracks the remaining work on this file: human review, the
-`.claude/rules/` files, and a session-start hook that installs the pinned
-toolchain.
-
----
-
-## Known Defects and Deferred Work
-
-If your task touches one of these, flag it. Do not silently fix or ignore it.
-
-- **Verdict-returning adapters.** `codec/1`, `rewrites/1` and
-  `resolve_independent/2` in `lib/tensorloom/law_adapters.ex` compute a boolean
-  that the law only checks is true, over one fixed graph. Tracked as TL-05.
-- **Weights inline in JSON.** Capture writes parameter data as nested lists
-  into the graph, and the compiler pastes them into generated Python. Tracked
-  as TL-21.
-- **Per-call subprocess bridge.** Each validator call from Python starts
-  `mix run`; each compile from Elixir starts Python. Tracked as TL-23.
-- **README clone URL** names a different repository owner from this checkout's
-  remote. Tracked as TL-03.
-- **Canon review is pending** for every decision and document. `npm run verify`
-  exits 2 for that reason.
-- **Canon CLI crash, unconfirmed.** On 2026-11-30 the pinned `ricestax` CLI
-  exited with a segmentation fault on `canon check` and `canon vet` under
-  Node 22.23.5 in one cloud session. It has not been reproduced elsewhere. If
-  you see it, report it and do not treat the Canon step as passed.
-- **No CI.** Tracked as TL-01.
+- `codec/1`, `rewrites/1` and `resolve_independent/2` in `law_adapters.ex`
+  return verdicts over one fixed graph, against the adapter rule (TL-05).
+- Canon review is pending for every record, so a clean `npm run verify` exits 2.
+- The pinned Canon CLI segfaults on `canon check` and `canon vet` in at least
+  one environment (Node 22.23.5, Linux container, untouched `main`). There
+  `npm run verify` exits 1 after the LawSpec steps.
+- One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
+  files you are not changing.
+- No CI yet (TL-01). The local gates are the only gates.

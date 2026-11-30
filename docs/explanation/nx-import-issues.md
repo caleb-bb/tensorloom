@@ -89,6 +89,17 @@ on the conformance suite as its oracle, so the suite has to run on every change.
 - Treat verify's exit code 2 (tests pass, Canon review pending) as a distinct,
   non-failing status. Exit code 1 fails the build.
 - Upload `artifacts/verification-summary.json`.
+- Run `mix compile` before verify, or make `scripts/verify.mjs` do it. Python
+  calls Elixir with `mix run --no-compile` under the dev environment, and
+  verify never builds that environment, so the Python component can run
+  against stale Elixir after a change under `lib/` or to the registry.
+- Report a Canon crash separately from a Canon finding. `scripts/verify.mjs`
+  exits 1 for both a failed test and a crashed Canon process. The pinned Canon
+  CLI segfaulted on `canon check` and `canon vet` on untouched `main` under
+  Node 22.23.5 in a Linux container; find out whether CI runners reproduce it.
+- Decide whether `lawspec fmt --check` becomes a gate. One committed `.lawspec`
+  file fails it today.
+- Rewrite the provisional "Gates" section of `CLAUDE.md` from the workflow.
 
 **Done when.** A pull request shows the Elixir and Python case counts and fails
 on a deliberately broken kernel.
@@ -144,7 +155,8 @@ not derived from its own implementation.
 Rules for adapters: no assertions, no boolean verdicts, no fixed fixtures that
 shrink the law's stated domain.
 
-**Done when.** The document exists and TL-05 is the first change that follows it.
+**Done when.** The document exists, the provisional "Order of work" section of
+`CLAUDE.md` points to it, and TL-05 is the first change that follows it.
 
 ### TL-05. Move the verdict out of the Elixir graph-law adapters
 
@@ -184,13 +196,16 @@ trying to turn a suite green will break.
 **Scope.**
 - Human review of the draft.
 - Retire each provisional section when its end condition is met. The section
-  names its own condition: "Quality Gates" ends with TL-01, "Order of Work"
-  ends with TL-04. The change that lands each of those issues rewrites the
-  section and removes the notice.
+  names its own condition: "Gates" ends with TL-01, "Order of work" ends with
+  TL-04. The change that lands each of those issues rewrites the section and
+  removes the notice.
 - Move task-specific detail into path-scoped files under `.claude/rules/`:
   laws and adapters, capture, the registry, documentation and Canon.
 - A session-start hook that installs the toolchain pinned in `.tool-versions`
-  and `.python-version`, so an agent session and CI agree.
+  and `.python-version`, so an agent session and CI agree. The cloud
+  environment used to draft the file refused connections to `repo.hex.pm` and
+  `builds.hex.pm`, so no Erlang/OTP build or Hex package could be fetched and
+  no gate beyond `lawspec check` could run. The hook needs those hosts allowed.
 - A hook or rule file that loads the LawSpec prelude, replacing the "never
   write a `prelude.` name from memory" rule with something checkable.
 - Decide whether Canon should parse `CLAUDE.md` or ignore it as it ignores
@@ -199,8 +214,9 @@ trying to turn a suite green will break.
 - Replace backlog IDs in the file with GitHub issue links as issues are cut.
 - Add the tolerance table to the trigger list once TL-52 lands.
 
-**Done when.** No provisional notice remains, the "Provisional Sections"
-section is deleted, and the file is short enough to stay always-loaded.
+**Done when.** No provisional notice remains, every command in "Gates" has
+been executed by its author, and the file is still short enough to stay
+always-loaded.
 
 ---
 
@@ -1294,8 +1310,8 @@ an already-imported artifact, and a reader with both can import a new one.
 ## Deferred tooling: typespecs and dialyzer
 
 **Decision (2026-11-30).** Do not adopt "every public function has a `@spec`"
-or a dialyzer gate yet. `lib/` has no `@spec` lines today. `CLAUDE.md` lists
-both under "Deferred Rules" and points here.
+or a dialyzer gate yet. `lib/` has no `@spec` lines today. `CLAUDE.md` carries
+one "Not in force until TL-60" line under "Conventions" that points here.
 
 **Why wait.** The public types are about to change. The Nx backend adds tensor
 values, a state contract and a second compile target. Specs written now would
@@ -1337,13 +1353,11 @@ a contributor may add a `@spec` to a new function and must not retrofit others.
 - Exclude compiler-owned code under `generated/` and `test/support/`.
 - Roll out in two steps: reporting only, then blocking once the baseline is
   zero warnings. No ignore file without a recorded reason per entry.
-- Update `CLAUDE.md`: move both rules from "Deferred Rules" into an always-on
-  section, add the dialyzer command to the gates, and delete the deferred
-  entries.
+- Update `CLAUDE.md`: replace the "Not in force until TL-60" line with the
+  rules themselves and add the dialyzer command to the gates.
 
 **Done when.** Dialyzer runs clean and blocking in CI, every public function in
-`lib/` has a spec, and `CLAUDE.md` no longer has a "Deferred Rules" entry for
-either.
+`lib/` has a spec, and `CLAUDE.md` states both rules as in force.
 
 ---
 
