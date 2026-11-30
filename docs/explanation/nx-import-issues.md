@@ -34,6 +34,7 @@ extensions).
 | Profile | Dense CPU, Float32/64, Int64, Bool | M2 |
 | Capture | About a dozen module types, 81 registry ops, 37 ATen mappings | M3 |
 | Whole models | One committed MLP fixture | M4 |
+| Numerical agreement | Tolerance comparison exists for PyTorch against PyTorch, on seeded fixtures | MN |
 | Paper to model | Nothing | M5 |
 
 **Conventions.**
@@ -49,6 +50,8 @@ extensions).
 ```text
 M0 groundwork      TL-01 .. TL-05
         |
+MN numerical       TL-52 .. TL-58   (cross-cutting; TL-52 and TL-53 before TL-17)
+        |
 M1 Nx backend      TL-06 .. TL-20   (TL-17 is the oracle; most of M1 lands behind it)
         |
 M2 scale           TL-21 .. TL-26
@@ -60,7 +63,8 @@ M4 real models     TL-39 .. TL-44
 M5 arXiv front door TL-45 .. TL-51
 ```
 
-M1 and M3 are independent until M4. M3 can start as soon as TL-27 is agreed,
+MN was added after the first draft, so its IDs follow TL-51 and sit out of
+numeric order. M1 and M3 are independent until M4. M3 can start as soon as TL-27 is agreed,
 using the existing PyTorch backend to check new ops.
 
 ---
@@ -162,6 +166,241 @@ titles claim JSON identity and rewrite stability in general.
 
 **Done when.** No adapter in that file returns a verdict, and each mutation is
 rejected.
+
+---
+
+## MN. Numerical agreement (cross-cutting)
+
+**The principle.** Two frameworks will not produce byte-identical floating-point
+results in general. Summation order in reductions, matrix products and
+convolutions differs. One side may fuse a multiply and an add. Each side has its
+own implementation of `exp`, `tanh` and similar functions. So "the same output"
+has to be a stated relation, and that relation is what gets tested:
+
+```text
+for all x in a bounded domain:  close(target(x), reference(x))
+```
+
+Three things then need their own checks:
+
+- **The comparator.** `close` is a definition with laws of its own.
+- **The bound.** A tolerance loose enough to pass anything proves nothing, so a
+  known-bad result just outside the bound must fail.
+- **The domain.** "For all x" only means something over a stated input range.
+
+**What exists.** `python/laws/conformance.lawspec` already has this shape.
+`closeSample` checks `|a - b| <= atol + rtol * |b|`. Float32 uses 2e-5 and 2e-6,
+Float64 uses 1e-9 and 1e-10, integers and booleans compare exactly, NaN equals
+NaN, and infinities must match in sign. Length, shape and dtype are compared, so
+a truncated result cannot pass. Values cross as exact rationals.
+
+**What is missing.**
+
+- The tolerances are literals inside `closeTensor`, with one row per dtype and
+  no notion of which engine produced the result.
+- Numeric inputs are seeded fixtures. Only the shape law uses generated inputs.
+- The comparator law checks five point cases. It has no property stating that a
+  value just outside the bound is rejected.
+- No mutation tests tolerance tightness. The four existing mutations are
+  structural (reversed mask, duplicated parameter and so on).
+- Nothing lets a user with only Elixir check an imported model on their machine.
+
+### TL-52. Make the tolerance policy a named, checked definition
+
+- **Labels:** laws, numerics
+- **Depends on:** none
+
+**Problem.** The tolerances live as numbers inside one function. Adding Nx
+engines and more dtypes turns one row per dtype into a table, and the table
+needs to be reviewable in one place.
+
+**Scope.**
+- A LawSpec table keyed by dtype, target engine and level (single op or whole
+  model), giving `rtol` and `atol`. `closeTensor` reads it.
+- Engines are named explicitly: PyTorch native, PyTorch expanded, Nx default
+  backend, each accelerated Nx backend. An engine with no row cannot pass.
+- Properties on the comparator, over generated finite values:
+  - `close(b, b)` holds for every `b`.
+  - `close(b + d, b)` holds when `|d| <= atol + rtol * |b|` and fails when it
+    is larger.
+  - A finite value is never close to NaN or to an infinity.
+  - The relation is measured against the reference argument; state that it is
+    not symmetric, and fix which side is the reference everywhere.
+- Signed zero: decide whether `-0.0` and `+0.0` are close, and record it.
+- Transport between runtimes must be exact. Keep rationals or raw bytes; never
+  a decimal string that can round.
+
+**Done when.** No tolerance literal remains outside the table, the comparator
+properties run in both components, and changing a row is a one-line diff.
+
+### TL-53. Negative controls for tolerance tightness
+
+- **Labels:** laws, numerics
+- **Depends on:** TL-52
+
+**Problem.** A passing tolerance test says the error is under the bound. It
+does not say the bound is meaningful. The suite needs a case that fails when
+the bound is too loose.
+
+**Scope.**
+- A perturbation mutation: wrap a kernel so it adds an error of a fixed
+  multiple of the tolerance to one output element. The law must reject it.
+  Run this per dtype and per engine row.
+- A second mutation at the model level: perturb one intermediate op in a
+  multi-layer graph by that multiple and require the whole-model law to reject.
+- A headroom report: for each op, dtype and engine, record the largest observed
+  error as a fraction of its bound. Store it as an artifact on every run.
+- A ratchet: a row whose bound exceeds the largest observed error by more than
+  a stated factor fails review until it is tightened or justified in the table.
+
+**Done when.** Loosening any tolerance row by the stated factor makes a
+mutation case pass and therefore fails the suite.
+
+### TL-54. Classify each operation as exact, rounding-bounded or tolerance-bounded
+
+- **Labels:** laws, numerics, ops
+- **Depends on:** TL-52
+
+**Problem.** One tolerance for every op hides real bugs in ops that should
+agree exactly. Many should: an indexing bug that moves a value one position can
+sit inside a relative tolerance when neighbouring values are similar.
+
+**Scope.** Add a `numeric` field to each entry in `priv/operations.json`:
+
+- **exact:** results must be bit-identical. Integer and boolean ops, reshape,
+  permute, slice, select, gather, concatenation, `where`, comparisons, `relu`,
+  `maximum`, `minimum`, `abs`, `neg`, casts between admitted types.
+- **rounding-bounded:** single correctly rounded operations, compared in units
+  in the last place with a small stated bound. Add, subtract, multiply, divide,
+  `sqrt`. These should be exact under the floating-point standard; the bound
+  exists to surface an engine that fuses or reorders, and any non-zero
+  observation gets recorded.
+- **tolerance-bounded:** everything whose result depends on evaluation order or
+  on a library approximation. Reductions, `matmul`, convolution, `exp`, `log`,
+  `tanh`, `sigmoid`, `pow`, softmax, the normalisations.
+
+The per-op law from TL-29 picks its comparator from this field. Which class
+each op actually achieves on each Nx engine is an empirical question; start
+strict and relax a class only with a recorded observation.
+
+**Done when.** Every registry entry has the field, the law uses it, and an
+off-by-one mutation in `gather` is rejected even on near-constant inputs.
+
+### TL-55. Bounded numeric input domains and generated inputs
+
+- **Labels:** laws, numerics
+- **Depends on:** TL-52
+
+**Problem.** A relative tolerance is meaningless where an op is ill-conditioned.
+Subtracting nearly equal values, dividing by a value near zero, or `exp` near
+overflow can turn a last-place input difference into an arbitrarily large
+output difference in a correct implementation.
+
+**Scope.**
+- Each tolerance-bounded op declares its tested input domain as a LawSpec
+  refinement: value range per dtype, and exclusions around singular points.
+- Generators draw from that domain and always include boundary examples:
+  both zeros, the smallest and largest magnitudes in range, subnormals where
+  admitted, values on either side of each kink or threshold.
+- Outside the domain, the law asserts class only: finite stays finite or
+  becomes the same non-finite kind as the reference.
+- Replace seeded-only numeric fixtures with generated inputs where both
+  runtimes are present. Keep the seeds as explicit example rows.
+- Generation budget: the Python component currently runs 8 generated cases per
+  property. Set a budget per op class and record it.
+
+**Done when.** Each tolerance-bounded op has a declared domain, and a generated
+counterexample shrinks to a small tensor with a readable value.
+
+### TL-56. Separate local error from accumulated error in whole-model checks
+
+- **Labels:** laws, numerics, tooling
+- **Depends on:** TL-39, TL-52
+
+**Problem.** Error grows with depth. A whole-model tolerance tuned until the
+model passes is not evidence. The model bound should follow from per-op bounds
+and the depth, and a failure should say whether one op is wrong or many are
+slightly off.
+
+**Scope.**
+- Two comparison modes for every intermediate value in a graph:
+  - **Free-running:** each backend uses its own upstream values. This measures
+    accumulated error.
+  - **Reference-fed:** each target op receives the reference backend's inputs
+    for that op. This measures local error, and every op must then meet its
+    single-op bound from TL-54.
+- The whole-model law requires both: reference-fed within per-op bounds, and
+  free-running within a declared model bound.
+- The model bound is recorded with its derivation: observed growth per layer on
+  the reference inputs, times a stated safety factor.
+- Task-level agreement in addition to the numeric bound, since it is what users
+  care about: same top-k classes, same greedy tokens. Assert it only where the
+  reference margin between first and second choice exceeds the model bound, and
+  report how many inputs were excluded for that reason.
+
+**Done when.** A report for the MLP fixture shows both modes per op, and the
+model-level perturbation mutation from TL-53 is caught in reference-fed mode at
+the perturbed op.
+
+### TL-57. Reference vectors in the artifact, and local verification without PyTorch
+
+- **Labels:** import, numerics, elixir
+- **Depends on:** TL-21, TL-47, TL-52
+
+**Problem.** Agreement is checked at import time, where PyTorch is present. The
+person running the model later has only Elixir, a different machine and
+possibly a different Nx engine. They need to check that their outputs are what
+they are supposed to be.
+
+**Scope.**
+- At import, record seeded inputs, reference outputs and a selected set of
+  reference intermediates into the artifact as tensors, with hashes in the
+  manifest. Include the tolerance rows that applied.
+- A local command:
+
+```bash
+mix tensorloom.verify models/name
+```
+
+  It runs the model on the caller's engine, compares against the recorded
+  vectors with the same comparator, and reports per-output error against bound.
+- The comparator on the Elixir side is generated from the same LawSpec
+  definitions as the Python side, so there is one definition of `close`
+  (**verify** that one law unit can target both components).
+- Two tiers of evidence, named as such in the report: generated inputs at
+  import time, recorded vectors anywhere.
+- An engine with no tolerance row yields "unverified on this engine", never a
+  pass.
+- Optional check on first load, off by default for large models.
+
+**Done when.** The MLP artifact verifies on a machine with no Python, and
+corrupting one weight byte makes verification fail.
+
+### TL-58. Determinism and cross-engine agreement
+
+- **Labels:** laws, numerics, nx
+- **Depends on:** TL-52
+
+**Problem.** There are three different questions and they need three answers:
+does one engine agree with itself, do two Nx engines agree with each other, and
+does each agree with PyTorch.
+
+**Scope.**
+- A repeatability law: the same engine on the same machine with the same
+  inputs returns bit-identical results on repeated runs. Where an engine cannot
+  promise this (threaded reductions, some accelerator kernels), record the
+  exception and the bound that replaces it.
+- A cross-engine law: Nx default backend against each accelerated backend,
+  using the table from TL-52. This isolates engine differences from
+  PyTorch-versus-Nx differences.
+- The manifest and every verification report record engine name and version,
+  processor feature flags relevant to arithmetic, thread count and precision
+  settings.
+- Random ops are excluded from value comparison unless a mask or key is
+  supplied; they are compared by shape, dtype and distributional checks.
+
+**Done when.** The conformance summary has three separate columns (repeatable,
+engine against engine, engine against PyTorch) for each op class.
 
 ---
 
@@ -382,7 +621,7 @@ same checks with the same diagnostic codes.
 ### TL-17. Make the conformance law run against the Nx backend
 
 - **Labels:** laws, nx, python
-- **Depends on:** TL-09
+- **Depends on:** TL-09, TL-52, TL-53
 
 **Problem.** The 114-case conformance domain is the oracle, and it lives in the
 Python component. Python already calls Elixir through `scripts/graph.exs`.
@@ -396,8 +635,10 @@ Python component. Python already calls Elixir through `scripts/graph.exs`.
   `Observation` shape. LawSpec keeps the comparison.
 - Mark which case families do not apply: `SavedExport`, `CapturedExport` and
   the saved-conditional families are PyTorch export artifacts.
-- Tensor transport: nested JSON lists are enough for these small cases. TL-21
-  replaces it.
+- Tensor transport: nested JSON lists are enough for these small cases, as
+  long as values round-trip exactly (TL-52). TL-21 replaces it.
+- Each Nx engine gets its own row in the tolerance table. Do not reuse the
+  PyTorch rows by default; measure first.
 
 **Done when.** `npm run verify` reports the Nx lowering as a separate column,
 with each family passed, failed or declared not applicable. Land this early and
@@ -649,6 +890,8 @@ case to fit the code.
 - Argument generators derived from the registry signature, bounded in rank and
   extent as the shape law is now.
 - Each op must name at least one invalid argument set with its diagnostic.
+- The comparator comes from the op's numeric class (TL-54) and inputs from its
+  declared domain (TL-55).
 - A scaffold command that creates the registry entry, generator stub and
   adapter stub for a new op.
 
@@ -803,7 +1046,7 @@ compared against PyTorch on fixed inputs. Run TL-28 on each first.
 ### TL-39. Whole-model conformance law and a layerwise divergence tool
 
 - **Labels:** laws, tooling
-- **Depends on:** TL-17, TL-21
+- **Depends on:** TL-17, TL-21, TL-52
 
 **Problem.** Per-op agreement does not imply whole-model agreement. Rounding
 accumulates across depth, and one wrong op is hard to find from final logits.
@@ -811,7 +1054,8 @@ accumulates across depth, and one wrong op is hard to find from final logits.
 **Scope.**
 - A law over a registered list of models and seeded inputs: Nx outputs agree
   with PyTorch within a stated tolerance per model. The tolerance is declared
-  per model and justified, not tuned until green.
+  per model and justified, not tuned until green. TL-56 defines how it is
+  derived and adds the reference-fed comparison mode.
 - A tool that runs both backends, compares every intermediate value by graph
   ID, and reports the first op whose error exceeds its tolerance.
 
@@ -939,6 +1183,7 @@ socket during import fails to do either, and the import reports it.
 - A manifest: arXiv ID, source repository and revision, checkpoint identity,
   licence, tool versions, capture method, the coverage report, and the
   whole-model conformance result with its tolerance.
+- Reference input and output vectors for local verification (TL-57).
 
 **Done when.** Elixir can load the artifact and run the model with no Python
 installed. A law states that loading rejects any artifact whose hashes do not
