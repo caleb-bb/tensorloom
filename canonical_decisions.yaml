@@ -137,5 +137,16 @@
       "user-plan",
       "lawspec-release"
     ]
+  },
+  "DEC-nx-backend": {
+    "status": "decided",
+    "opened": "0.2.0",
+    "decided": "0.2.0",
+    "question": "How is Nx added as a compilation target, and what stays fixed when it is?",
+    "answer": "The maintainer decided on 2026-11-30 to add Nx as a compilation target beside PyTorch. Neither replaces the other: DEC-compiler's generation of ordinary torch.nn.Module source remains, and this decision extends it without superseding it. PyTorch remains the independent numerical reference and a named trust boundary. An Nx result counts only when it agrees with PyTorch under the conformance law. The caller chooses the Nx engine; Tensorloom neither chooses an engine nor falls back from one engine to another. Scope: the forward pass of models torch.export can capture, for inference and fine-tuning. Non-goals: reproducing a training run, code that will not export, and papers with no published code and weights. State contract: Elixir values are immutable, so a model runs as run(params, buffers, inputs, opts) -> {result, new_buffers}, where opts carries training (boolean) and key (random key). params and buffers are maps keyed by canonical state ID. An alias resolves to its canonical ID, so shared weights are one entry and their gradients accumulate into it. Constants are in neither map and cannot be written. new_buffers holds every buffer, changed or not. Parameters with requires_grad false are excluded from differentiation, and buffers with persistent false are excluded from saved state. Where the graph and constants come from, and how errors are reported, are left to the runtime contract's own review. The JSON graph format and the operation registry stay backend-neutral, with no backend-specific fields. In the registry, lowerings maps each target name to the names of the lowerings that target supports for the operation. A target name is Tensorloom's name for the target, not the target's name for itself; PyTorch is pytorch and Nx is nx. Every operation lists pytorch. A target that does not support an operation has no key, never an empty list. A new target language is added as a new key, so a third target needs no new field. Affects priv/operations.json and graph_notation.txt. It will later affect the Nx runtime and the conformance law in python/laws/conformance.lawspec. Human vetting remains separate from automated validation.",
+    "refs": [
+      "user-plan",
+      "pytorch-export"
+    ]
   }
 }

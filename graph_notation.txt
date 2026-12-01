@@ -54,7 +54,7 @@ input, state binding, or EARLIER operation in that region. Forward references,
 dangling references, and unstructured cycles are invalid. An unknown operation
 fails with unsupported-operation and its operation ID. The shared registry
 priv/operations.json owns signatures, effects, shape policies, expansion names,
-lowering support, and capture mappings.
+lowering support per target, and capture mappings.
 
 Regions declare their own typed inputs and receive every dependency explicitly
 through the enclosing operation's args. A region cannot reach into its lexical
@@ -138,6 +138,19 @@ casts, buffer writes and arithmetic are backend primitives. Expanded and native
 kernel lowerings are independently compared with ordinary PyTorch models.
 Native fused operators can differ in floating rounding, not in intended masks,
 shared state, branch exclusivity, or statistical definitions.
+
+## Targets (ref:DEC-nx-backend)
+
+The graph and the registry are backend-neutral. PyTorch is the first target and
+the numerical reference. Nx is a second target beside it, and the caller chooses
+the Nx engine. In the registry, lowerings maps a target name to the lowerings
+that target supports for the operation, as in
+{"pytorch": ["native", "expanded"]}. Target names are Tensorloom's own: pytorch
+and nx. A target that does not support an operation has no key. A new target is
+a new key, never a new field. An Nx result counts only when it agrees with
+PyTorch under the conformance law. Elixir values are immutable, so Nx passes
+state explicitly: run(params, buffers, inputs, opts) returns
+{result, new_buffers}.
 
 ## Interfaces and compilation (ref:DEC-compiler, ref:DEC-import)
 

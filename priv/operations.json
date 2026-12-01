@@ -6,10 +6,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "identity",
@@ -23,10 +25,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "relu",
@@ -40,10 +44,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "sigmoid",
@@ -57,10 +63,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "tanh",
@@ -74,10 +82,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "exp",
@@ -91,10 +101,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "log"
@@ -107,10 +119,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "sqrt"
@@ -123,10 +137,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "abs"
@@ -139,10 +155,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "neg"
@@ -155,10 +173,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "clone",
@@ -172,10 +192,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "contiguous"
@@ -188,10 +210,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "add",
@@ -206,10 +230,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "sub",
@@ -224,10 +250,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "mul",
@@ -242,10 +270,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "div",
@@ -260,10 +290,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "pow"
@@ -276,10 +308,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "maximum"
@@ -292,10 +326,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "minimum"
@@ -308,10 +344,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "eq"
@@ -324,10 +362,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "lt"
@@ -340,10 +380,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "le"
@@ -356,10 +398,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "gt"
@@ -372,10 +416,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "ge"
@@ -388,10 +434,12 @@
     ],
     "shape": "broadcast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "logical_and"
@@ -404,10 +452,12 @@
     ],
     "shape": "matmul",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "torch.matmul",
@@ -425,10 +475,12 @@
     ],
     "shape": "reshape",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "reshape",
@@ -444,10 +496,12 @@
     ],
     "shape": "transpose",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "transpose",
@@ -462,10 +516,12 @@
     ],
     "shape": "permute",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "permute",
@@ -479,10 +535,12 @@
     ],
     "shape": "index",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "slice",
@@ -496,10 +554,12 @@
     ],
     "shape": "index",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "select",
@@ -513,10 +573,12 @@
     ],
     "shape": "index",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "getitem"
@@ -529,10 +591,12 @@
     ],
     "shape": "cat",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "cat",
@@ -546,10 +610,12 @@
     ],
     "shape": "cat",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "stack"
@@ -562,10 +628,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "sum",
@@ -579,10 +647,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "mean",
@@ -596,10 +666,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "amax"
@@ -612,10 +684,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "amin"
@@ -628,10 +702,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "prod"
@@ -644,10 +720,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "var"
@@ -660,10 +738,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "stable_softmax",
     "imports": [
       "Softmax",
@@ -680,10 +760,12 @@
     ],
     "shape": "linear",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "linear",
     "imports": [
       "Linear",
@@ -700,10 +782,12 @@
     "effects": [
       "random"
     ],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "attention",
     "imports": [
       "torch.nn.functional.scaled_dot_product_attention",
@@ -718,10 +802,12 @@
     ],
     "shape": "embedding",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "indexed_lookup",
     "imports": [
       "Embedding",
@@ -737,10 +823,12 @@
     ],
     "shape": "conv2d",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "unfold_matmul",
     "imports": [
       "Conv2d",
@@ -755,10 +843,12 @@
     ],
     "shape": "pool",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "window_reduce",
     "imports": [
       "max_pool2d",
@@ -775,10 +865,12 @@
     ],
     "shape": "pool",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "window_reduce",
     "imports": [
       "avg_pool2d",
@@ -793,10 +885,12 @@
     ],
     "shape": "recurrent",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "gates",
     "imports": [
       "rnn_cell",
@@ -811,10 +905,12 @@
     ],
     "shape": "recurrent",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "gates",
     "imports": [
       "gru_cell",
@@ -829,10 +925,12 @@
     ],
     "shape": "recurrent",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "gates",
     "imports": [
       "LSTMCell",
@@ -846,10 +944,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "moments",
     "imports": [
       "LayerNorm",
@@ -866,10 +966,12 @@
     "effects": [
       "state"
     ],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "running_moments",
     "imports": [
       "BatchNorm1d",
@@ -888,10 +990,12 @@
     "effects": [
       "random"
     ],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": "mask_scale",
     "imports": [
       "Dropout",
@@ -906,10 +1010,12 @@
     ],
     "shape": "where",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "torch.where",
@@ -923,10 +1029,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "masked_fill",
@@ -940,10 +1048,12 @@
     ],
     "shape": "pad",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "torch.nn.functional.pad",
@@ -957,10 +1067,12 @@
     ],
     "shape": "unfold",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -971,10 +1083,12 @@
     ],
     "shape": "cast",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -987,10 +1101,12 @@
     "effects": [
       "random"
     ],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1003,10 +1119,12 @@
     "effects": [
       "state"
     ],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1017,10 +1135,12 @@
     ],
     "shape": "structure",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "tuple"
@@ -1033,10 +1153,12 @@
     ],
     "shape": "structure",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "dict"
@@ -1049,10 +1171,12 @@
     ],
     "shape": "region",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "call"
@@ -1065,10 +1189,12 @@
     ],
     "shape": "region",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "branch"
@@ -1081,10 +1207,12 @@
     ],
     "shape": "region",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": [
       "loop"
@@ -1097,10 +1225,12 @@
     ],
     "shape": "bool_unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1111,10 +1241,12 @@
     ],
     "shape": "bool_unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1125,10 +1257,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1139,10 +1273,12 @@
     ],
     "shape": "reduce",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1153,10 +1289,12 @@
     ],
     "shape": "training",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1167,10 +1305,12 @@
     ],
     "shape": "bool_unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1181,10 +1321,12 @@
     ],
     "shape": "grouped_matmul",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1195,10 +1337,12 @@
     ],
     "shape": "pool_values",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1209,10 +1353,12 @@
     ],
     "shape": "pool_values",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1223,10 +1369,12 @@
     ],
     "shape": "pool_divisor",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1237,10 +1385,12 @@
     ],
     "shape": "reduce_max",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1251,10 +1401,12 @@
     ],
     "shape": "gather",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1265,10 +1417,12 @@
     ],
     "shape": "count",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1279,10 +1433,12 @@
     ],
     "shape": "unary",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1293,10 +1449,12 @@
     ],
     "shape": "rate",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1307,10 +1465,12 @@
     ],
     "shape": "embedding",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   },
@@ -1321,10 +1481,12 @@
     ],
     "shape": "empty_sequence",
     "effects": [],
-    "lowerings": [
-      "native",
-      "expanded"
-    ],
+    "lowerings": {
+      "pytorch": [
+        "native",
+        "expanded"
+      ]
+    },
     "expansion": null,
     "imports": []
   }
