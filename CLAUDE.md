@@ -130,6 +130,9 @@ npm run demo
   passed, failed, skipped), counted from LawSpec's per-case reports in
   `.lawspec/reports/` and `python/.lawspec/reports/`. CI writes them to the job
   summary. `artifacts/*-native.json` lists the laws that ran, not cases.
+- Canon runs under the Node that `TENSORLOOM_CANON_NODE` names, else the Node
+  running verify. CI sets it to Node 24, where Canon runs; everything else runs
+  under Node 22. Set it to a Node 24 binary to run Canon by hand.
 - **Where Canon crashes** (outcome `canon-crashed`), both components printed
   `<component>: LawSpec native execution passed (N cases)` and verify exits 1.
   That counts as: LawSpec passed, Canon not run. You may push. CI shows this
@@ -138,7 +141,8 @@ npm run demo
   `canonical_refs.yaml` is then unchecked by Canon; say that too.
 - Any other exit 1 is a failure. Use the Red suite rules.
 - CI uploads `verification-reports`: the native reports, the summary, the
-  Canon logs and LawSpec's per-case reports.
+  Canon logs and LawSpec's per-case reports. It also prints the Canon logs in
+  the job log: `canon check` exits 1 both for pending review and for findings.
 - `npm run verify -- --cached` is for iterating. Report a fresh run.
 - Invoke the tools through the npm scripts, or as
   `node node_modules/lawspec/bin/lawspec.mjs` and
@@ -203,7 +207,8 @@ Flag these. Do not silently fix, copy or work around them.
   operations are correct (TL-29).
 - Canon review is pending for every record, so a clean `npm run verify` exits 2.
 - The pinned Canon CLI segfaults on both `canon vet` and `canon check` under
-  Node 22.23.5 in a Linux container, on untouched `main`. See Gates for what
-  to do.
+  Node 22.23.5 on Linux, on untouched `main`, in a container and on GitHub's
+  runners. It runs under Node 24.22.3 on the runners, so CI runs Canon there.
+  See Gates for what to do.
 - One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
   files you are not changing.
