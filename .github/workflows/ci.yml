@@ -140,6 +140,8 @@ jobs:
         with:
           name: verification-reports
           if-no-files-found: warn
+          # The per-case reports live under .lawspec/, which v4 skips by default.
+          include-hidden-files: true
           path: |
             artifacts/*-native.json
             artifacts/verification-summary.json

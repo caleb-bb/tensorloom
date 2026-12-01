@@ -125,7 +125,11 @@ for (const [component, config, target, componentRoot] of [
   let results = null;
   try { results = JSON.parse(native.stdout); } catch { results = null; }
   entry.results = results;
-  entry.cases = caseCounts(componentRoot, target);
+  // A failed run can leave a partial report; never let counting it stop the
+  // failure from being recorded.
+  try { entry.cases = caseCounts(componentRoot, target); } catch (error) {
+    entry.cases = { error: `case report unreadable: ${error.message}` };
+  }
   if (native.error || native.signal || native.status !== 0 || !Array.isArray(results) || !results.every(test => test.ok)) {
     entry.native = 'failed';
     echo(native);
