@@ -15,10 +15,9 @@ See ref:DEC-compiler and ref:DEC-build-artifacts.
 
 The canonical repository is
 [caleb-bb/tensorloom](https://github.com/caleb-bb/tensorloom). Development,
-issues and the backlog live there. It is a fork of
-[brain-fuel/tensorloom](https://github.com/brain-fuel/tensorloom), where the
-project started; LawSpec and the other `brain-fuel` tools linked below are
-separate projects.
+issues and the backlog live there. It is a fork of `brain-fuel/tensorloom`,
+where the project started; LawSpec and the other `brain-fuel` tools linked
+below are separate projects.
 
 ## Install and run the demo
 
