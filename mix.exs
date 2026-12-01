@@ -6,6 +6,7 @@ defmodule Tensorloom.MixProject do
       app: :tensorloom,
       version: "0.2.0",
       elixir: "~> 1.20.0",
+      source_url: "https://github.com/caleb-bb/tensorloom",
       erlc_paths: ["generated/elixir"] ++ test_paths(),
       elixirc_paths: ["lib", "generated/elixir"] ++ test_paths(),
       deps: [{:stream_data, "== 1.4.0", only: :test}]
