@@ -30,7 +30,8 @@ disagree, stop and flag it.
 Stop after step 1 for review of the law diff, unless you were told to proceed.
 
 A new operation is one entry in `priv/operations.json`, its shape rule, a kernel
-for each lowering, and a law. A change to the registry schema or to the JSON
+for each lowering its entry lists under each target, and a law. Every operation
+lists the `pytorch` target (ref:DEC-nx-backend). A change to the registry schema or to the JSON
 graph format lands in both runtimes in the same change.
 
 ## 1. Write the law and its bounded domain
