@@ -25,7 +25,7 @@ Install these tools first:
 Then run:
 
 ```sh
-git clone https://github.com/brain-fuel/tensorloom.git
+git clone https://github.com/caleb-bb/tensorloom.git
 cd tensorloom
 npm ci
 mix local.hex --force
