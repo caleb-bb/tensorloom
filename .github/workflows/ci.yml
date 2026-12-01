@@ -114,6 +114,16 @@ jobs:
         env:
           VERIFY_EXIT: ${{ steps.verify.outputs.exit }}
 
+      - name: Canon logs
+        if: always()
+        # canon check exits 1 both for pending review and for findings; read the logs.
+        run: |
+          for f in artifacts/canon-review.log artifacts/canon-validation.log; do
+            echo "::group::$f"
+            cat "$f" 2>/dev/null || echo "(not written)"
+            echo "::endgroup::"
+          done
+
       - name: mix test
         # Runs even when verify failed, so every gate is reported; the job still fails.
         if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
