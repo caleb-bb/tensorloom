@@ -116,7 +116,7 @@ Before every push:
 ```bash
 mix format --check-formatted
 mix compile                    # Python calls the dev build with --no-compile; without this it tests stale Elixir
-rm -rf python/.lawspec/cache   # LawSpec check can segfault on a cached run; see Known hazards
+rm -rf .lawspec/cache python/.lawspec/cache  # LawSpec check can segfault on a cached run; see Known hazards
 npm run verify                 # regenerates, runs both LawSpec components, then Canon; about 6 minutes
 mix test                       # adds the authored ExUnit tests
 ```
@@ -199,12 +199,13 @@ Flag these. Do not silently fix, copy or work around them.
 - Canon review is pending for every record, so a clean `npm run verify` exits 2.
 - The pinned Canon CLI segfaults on `canon vet` under Node 22.23.5 in a Linux
   container, on untouched `main`. See Gates for what to do.
-- The pinned LawSpec 0.31.0 CLI can segfault in
-  `lawspec check --config python/lawspec.edn` when it reads its own cache in
-  `python/.lawspec/cache`. Whether it does depends on the content of
-  `laws/tolerance.lawspec`; a same-length comment change can trigger it. A run
-  with no cache passes. Symptom: verify prints `pytorch-definitions`, then
-  exits 1 with no further output. Clear the cache before verify, as in Gates,
-  and say so in the PR (TL-52).
+- The pinned LawSpec 0.31.0 CLI can segfault in `lawspec check` when it reads
+  its own cache: `.lawspec/cache` for `lawspec.edn`, `python/.lawspec/cache`
+  for `python/lawspec.edn`. Whether it does depends on the law files' content;
+  a same-length comment change can trigger it, and an edit can move it from one
+  component to the other. A run with no cache passes. Symptom: verify prints
+  `elixir-definitions` or `pytorch-definitions`, then exits 1 with no further
+  output. Clear both caches before verify, as in Gates, and say so in the PR
+  (TL-52).
 - One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
   files you are not changing.
