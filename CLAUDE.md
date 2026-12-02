@@ -72,26 +72,21 @@ Decided by the maintainer on 2026-11-30:
 
 ## Order of work
 
-*Provisional until TL-04 merges. That change replaces this section with a
-pointer to its contributor document.*
+For any behaviour change, follow
+[`docs/how-to/law-first-contribution.md`](docs/how-to/law-first-contribution.md):
+law and bounded domain, generate, adapter, implementation, gates. A new law
+also gets a mutation that it must reject: the mutation's law-file part is
+written with the law, before the review stop, and its defect is injected after
+the implementation. The page says how on each side. Three of its rules hold
+for every task:
 
-For any behaviour change:
-
-1. Write or extend the law and its bounded domain. Stop for review of the law
-   diff unless told to proceed.
-2. `npm run generate`.
-3. Write the adapter: build inputs, call the public API, return observations.
-   No assertions, no boolean verdicts, no fixture narrower than the law's title.
-4. Implement.
-5. For a new law, add a mutation it must reject.
-6. Run the gates. Iterate on the implementation, not the law.
-
-A new operation is one registry entry, its shape rule, a kernel per lowering
-and a law. A change to the registry schema or the JSON graph format lands in
-both runtimes together.
-
-Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file, never
-from memory.
+- Stop after writing or extending the law, for review of the law diff, unless
+  told to proceed.
+- The adapter rule: an adapter builds inputs, calls the public API and returns
+  observations. No assertions, no boolean verdicts, no fixture narrower than
+  the law's title.
+- Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file,
+  never from memory.
 
 ## Red suite
 
