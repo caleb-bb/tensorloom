@@ -3,6 +3,7 @@
 from pathlib import Path
 import atexit
 import copy
+import fcntl
 import json
 import os
 import subprocess
@@ -42,7 +43,11 @@ def use_channel(channel):
 class _ElixirWorker:
     def __init__(self):
         self.owner = os.getpid()
-        self.stderr = tempfile.TemporaryFile("w+", encoding="utf-8")
+        # Elixir's standard error, collected one request at a time for
+        # failure messages. O_APPEND, so emptying it between requests is safe.
+        self.stderr = tempfile.TemporaryFile()
+        fd = self.stderr.fileno()
+        fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_APPEND)
         self.proc = subprocess.Popen(
             ["mix", "run", "--no-compile", "scripts/graph.exs", "serve"],
             cwd=ROOT,
@@ -63,9 +68,11 @@ class _ElixirWorker:
         return self.owner == os.getpid() and self.proc.poll() is None
 
     def request(self, line):
+        """Return the response and what Elixir printed while producing it."""
+
         def step():
             self.send(line)
-            return self.receive()
+            return self.receive(), self.printed()
 
         return self.exchange(step)
 
@@ -99,12 +106,18 @@ class _ElixirWorker:
         except ValueError:
             self.fail(line)
 
+    def printed(self):
+        """Return and clear what Elixir wrote to standard error since the last call."""
+        fd = self.stderr.fileno()
+        data = os.pread(fd, os.fstat(fd).st_size, 0)
+        os.ftruncate(fd, 0)
+        return data.decode("utf-8", "replace")
+
     def fail(self, seen):
-        """Stop the worker and report everything it printed."""
+        """Stop the worker and report what it printed during this request."""
         self.close()
-        self.stderr.seek(0)
         raise Diagnostic(
-            "validator-failed", seen + self.proc.stdout.read() + self.stderr.read()
+            "validator-failed", seen + self.proc.stdout.read() + self.printed()
         )
 
     def close(self):
@@ -152,11 +165,12 @@ def elixir(action, graph, *arguments):
         {"action": action, "graph": graph, "args": list(arguments)}, allow_nan=False
     )
     if _channel is not None:
-        response = _channel.call(line)
+        # The calling VM's standard error is its own; nothing to collect.
+        response, printed = _channel.call(line), ""
     else:
         worker = _checkout()
         try:
-            response = worker.request(line)
+            response, printed = worker.request(line)
         finally:
             _checkin(worker)
     if "ok" in response:
@@ -164,8 +178,10 @@ def elixir(action, graph, *arguments):
     try:
         failure = response["diagnostics"][0]
     except (KeyError, IndexError, TypeError):
+        # A crash. As with the one-shot script, the message is what Elixir
+        # printed during the request, ending with the error.
         raise Diagnostic(
-            "validator-failed", response.get("crash", json.dumps(response))
+            "validator-failed", printed + response.get("crash", json.dumps(response))
         ) from None
     raise Diagnostic(failure["code"], failure["message"], failure.get("op"))
 

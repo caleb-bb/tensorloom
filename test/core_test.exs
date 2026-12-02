@@ -340,6 +340,18 @@ defmodule Tensorloom.PythonWorkerTest do
   @root Path.expand("..", __DIR__)
   @python Path.join(@root, ".venv/bin/python")
 
+  # The one-shot command's own graph actions run in the dev build (see
+  # python/tensorloom/compiler.py), while this VM runs the test build. Build
+  # dev from the same sources first, so the comparisons below hold even when
+  # only `mix test` was run.
+  setup_all do
+    {output, status} =
+      System.cmd("mix", ["compile"], cd: @root, env: [{"MIX_ENV", "dev"}], stderr_to_stdout: true)
+
+    assert status == 0, "MIX_ENV=dev mix compile failed:\n" <> output
+    :ok
+  end
+
   defp relu,
     do: P.graph([P.input("x", P.tensor([2]))], [P.op("y", "relu", [P.ref("x")])], P.ref("y"))
 
@@ -352,14 +364,16 @@ defmodule Tensorloom.PythonWorkerTest do
 
   defp worker_port, do: :sys.get_state(next_worker()).port
 
-  defp one_shot(action, payload) do
+  # The removed per-call bridge: one `python -m tensorloom.cli` process, with
+  # standard error merged into its output.
+  defp one_shot(action, payload, python \\ @python) do
     path =
       Path.join(System.tmp_dir!(), "tensorloom-test-#{System.unique_integer([:positive])}.json")
 
     File.write!(path, Tensorloom.JSON.encode(payload))
 
     try do
-      System.cmd(@python, ["-m", "tensorloom.cli", action, path],
+      System.cmd(python, ["-m", "tensorloom.cli", action, path],
         cd: @root,
         env: [{"PYTHONPATH", Path.join(@root, "python")}],
         stderr_to_stdout: true
@@ -369,12 +383,19 @@ defmodule Tensorloom.PythonWorkerTest do
     end
   end
 
-  test "the worker returns what the one-shot command prints" do
-    payload = %{"graph" => relu(), "lowering" => "native", "profile" => "eager"}
-    {source, 0} = one_shot("compile", payload)
-    assert P.compile(relu(), lowering: :native) == {:ok, source}
+  # An interpreter that runs @python after `prelude`, a line of shell.
+  defp interpreter(prelude) do
+    dir = Path.join(System.tmp_dir!(), "tensorloom-python-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    path = Path.join(dir, "python")
+    File.write!(path, "#!/bin/sh\n#{prelude}\nexec '#{@python}' \"$@\"\n")
+    File.chmod!(path, 0o755)
+    path
+  end
 
-    bad = %{
+  defp failing_export do
+    %{
       "graph" => relu(),
       "lowering" => "native",
       "profile" => "export",
@@ -382,15 +403,66 @@ defmodule Tensorloom.PythonWorkerTest do
       "path" => Path.join(System.tmp_dir!(), "tensorloom-unused.pt2"),
       "dynamic_dims" => %{}
     }
+  end
 
-    {message, 2} = one_shot("export", bad)
+  defp export(request, opts) do
+    P.compile(
+      request["graph"],
+      [
+        lowering: :native,
+        profile: :export,
+        example_inputs: request["examples"],
+        path: request["path"]
+      ] ++ opts
+    )
+  end
 
-    assert P.compile(relu(),
-             lowering: :native,
-             profile: :export,
-             example_inputs: bad["examples"],
-             path: bad["path"]
-           ) == {:error, [%{op: "compile", code: "backend-error", message: message}]}
+  test "the worker returns what the one-shot command prints" do
+    payload = %{"graph" => relu(), "lowering" => "native", "profile" => "eager"}
+    {source, 0} = one_shot("compile", payload)
+    assert P.compile(relu(), lowering: :native) == {:ok, source}
+
+    {message, 2} = one_shot("export", failing_export())
+
+    assert export(failing_export(), []) ==
+             {:error, [%{op: "compile", code: "backend-error", message: message}]}
+  end
+
+  test "a failure message starts with what Python printed, as the one-shot command's does" do
+    python = interpreter("echo 'printed before the failure' >&2")
+    {message, 2} = one_shot("export", failing_export(), python)
+    assert message =~ "printed before the failure"
+
+    assert export(failing_export(), python: python) ==
+             {:error, [%{op: "compile", code: "backend-error", message: message}]}
+
+    # Output from a successful request is not mixed into the result.
+    assert {:ok, source} = P.compile(relu(), lowering: :native, python: python)
+    refute source =~ "printed before the failure"
+  end
+
+  test "a worker that dies mid-request reports what it printed" do
+    python = interpreter("export PYTHONFAULTHANDLER=1")
+    assert {:ok, _} = P.compile(relu(), lowering: :native, python: python)
+
+    %{idle: %{^python => [worker | _]}} = :sys.get_state(Tensorloom.PythonWorker)
+    {:os_pid, os_pid} = Port.info(:sys.get_state(worker).port, :os_pid)
+    signal = fn name -> {_, 0} = System.cmd("kill", ["-" <> name, Integer.to_string(os_pid)]) end
+
+    # Stop Python, send it a request, and have it crash as soon as it runs.
+    signal.("STOP")
+    task = Task.async(fn -> P.compile(relu(), lowering: :native, python: python) end)
+
+    wait_until(fn ->
+      Process.info(worker, :current_function) ==
+        {:current_function, {Tensorloom.PythonWorker.Instance, :await, 2}}
+    end)
+
+    signal.("SEGV")
+    signal.("CONT")
+
+    assert {:error, [%{code: "backend-error", message: message}]} = Task.await(task, 60_000)
+    assert message =~ "Fatal Python error: Segmentation fault"
   end
 
   test "requests reuse one Python process, which is replaced if it exits" do

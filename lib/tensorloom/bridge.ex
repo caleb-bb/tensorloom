@@ -74,6 +74,10 @@ defmodule Tensorloom.Bridge do
   """
   def serve do
     out = Process.group_leader()
+    # The lines are UTF-8 whatever the locale. Erlang's standard I/O follows
+    # the locale, and under a Latin-1 one it would corrupt non-ASCII text.
+    :ok = :io.setopts(out, encoding: :unicode)
+    :ok = :io.setopts(:standard_error, encoding: :unicode)
     Process.group_leader(self(), Process.whereis(:standard_error))
     reply(out, %{"ready" => true})
     loop(out)

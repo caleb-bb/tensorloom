@@ -183,57 +183,69 @@ defmodule Tensorloom.PythonWorker.Instance do
   @moduledoc false
   # Owns one `python -m tensorloom.worker` process and serves one request at
   # a time. Tensorloom.PythonWorker hands it to one caller at a time.
+  #
+  # The process starts through /bin/sh with standard error appended to a log
+  # file and this VM's standard error on descriptor 3 (see
+  # python/tensorloom/worker.py). The worker empties the log after each
+  # request and puts what it printed into failure messages. If the process
+  # dies mid-request, the log holds what it printed, and that is the failure
+  # message, as System.cmd/3 with stderr_to_stdout gave the one-shot command.
   use GenServer
 
+  @launch ~S|exec "$0" -m tensorloom.worker "$1" 3>&2 2>>"$1"|
+
   @impl true
-  def init({python, root}), do: {:ok, %{python: python, root: root, port: nil}}
+  def init({python, root}), do: {:ok, %{python: python, root: root, port: nil, log: nil}}
 
   @impl true
   def handle_call({:request, action, payload}, _from, state) do
-    port = dispatch(state, %{"action" => action, "request" => payload})
-    state = %{state | port: port}
+    state = dispatch(state, %{"action" => action, "request" => payload})
 
     try do
-      await(port, [])
+      await(state.port, [])
     catch
       kind, reason ->
-        stop(port)
-        {:reply, {:raise, kind, reason, __STACKTRACE__}, %{state | port: nil}}
+        stop(state.port)
+        {:reply, {:raise, kind, reason, __STACKTRACE__}, closed(state)}
     else
-      {:exited, status} ->
-        {:reply, {:error, "python worker exited with status #{status}"}, %{state | port: nil}}
+      {:exited, _status} ->
+        {:reply, {:error, take_log(state.log)}, closed(state)}
 
       {:garbled, line} ->
-        stop(port)
-        {:reply, {:error, "unexpected python worker output: " <> line}, %{state | port: nil}}
+        printed = read_log(state.log)
+        stop(state.port)
+        {:reply, {:error, printed <> "unexpected python worker output: " <> line}, closed(state)}
 
       reply ->
         {:reply, reply, state}
     end
   catch
     # Starting the interpreter failed, as System.cmd/3 would have.
-    kind, reason -> {:reply, {:raise, kind, reason, __STACKTRACE__}, %{state | port: nil}}
+    kind, reason -> {:reply, {:raise, kind, reason, __STACKTRACE__}, closed(state)}
   end
 
   @impl true
-  def handle_info({port, {:exit_status, _}}, %{port: port} = state),
-    do: {:noreply, %{state | port: nil}}
+  def handle_info({port, {:exit_status, _}}, %{port: port} = state) do
+    discard_log(state.log)
+    {:noreply, closed(state)}
+  end
 
   def handle_info(_message, state), do: {:noreply, state}
 
-  # Sends the request and returns the port it went to. A Python process that
-  # exited between requests may still be in the state: its exit_status
-  # message can be queued behind this request. A closed port is replaced,
-  # never reused.
+  # Sends the request, starting a Python process if there is no live one. A
+  # process that exited between requests may still be in the state: its
+  # exit_status message can be queued behind this request. A closed port is
+  # replaced, never reused.
   defp dispatch(%{port: port} = state, request) do
     with true <- port != nil and Port.info(port) != nil,
          :ok <- try_send(port, request) do
-      port
+      state
     else
       _ ->
-        port = open(state.python, state.root)
-        send_line(port, request)
-        port
+        discard_log(state.log)
+        state = open(state)
+        send_line(state.port, request)
+        state
     end
   end
 
@@ -244,16 +256,49 @@ defmodule Tensorloom.PythonWorker.Instance do
     ArgumentError -> :closed
   end
 
-  defp open(python, root) do
-    Port.open({:spawn_executable, python}, [
-      :binary,
-      :exit_status,
-      {:line, 65_536},
-      {:cd, root},
-      {:env, [{~c"PYTHONPATH", String.to_charlist(Path.join(root, "python"))}]},
-      {:args, ["-m", "tensorloom.worker"]}
-    ])
+  defp open(state) do
+    log =
+      Path.join(
+        System.tmp_dir!(),
+        "tensorloom-python-#{System.pid()}-#{System.unique_integer([:positive])}.log"
+      )
+
+    File.write!(log, "")
+    File.chmod!(log, 0o600)
+
+    port =
+      Port.open({:spawn_executable, "/bin/sh"}, [
+        :binary,
+        :exit_status,
+        {:line, 65_536},
+        {:cd, state.root},
+        {:env, [{~c"PYTHONPATH", String.to_charlist(Path.join(state.root, "python"))}]},
+        {:args, ["-c", @launch, state.python, log]}
+      ])
+
+    %{state | port: port, log: log}
   end
+
+  # A Python process that exits normally removes its own log.
+  defp closed(state), do: %{state | port: nil, log: nil}
+
+  defp read_log(nil), do: ""
+
+  defp read_log(log) do
+    case File.read(log) do
+      {:ok, data} -> String.replace_invalid(data)
+      {:error, _} -> ""
+    end
+  end
+
+  defp take_log(log) do
+    printed = read_log(log)
+    discard_log(log)
+    printed
+  end
+
+  defp discard_log(nil), do: :ok
+  defp discard_log(log), do: File.rm(log)
 
   defp await(port, acc) do
     receive do
