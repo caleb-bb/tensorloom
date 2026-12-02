@@ -1,0 +1,88 @@
+# TL-71 throwaway measurement on TL-52's law files. Not for merge.
+name: TL-71 LawSpec segfault repro
+on:
+  push:
+    branches: ['tl-71-ci-repro']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: 22, flags: '', shard: 1 }
+          - { node: 22, flags: '', shard: 2 }
+          - { node: 22, flags: '', shard: 3 }
+          - { node: 24, flags: '', shard: 1 }
+          - { node: 24, flags: '', shard: 2 }
+          - { node: 24, flags: '', shard: 3 }
+          - { node: 22, flags: '--no-wasm-tier-up', shard: 1 }
+          - { node: 22, flags: '--no-wasm-tier-up', shard: 2 }
+          - { node: 22, flags: '--no-liftoff', shard: 1 }
+          - { node: 22, flags: '--no-liftoff', shard: 2 }
+    name: node${{ matrix.node }} ${{ matrix.flags || 'default' }} ${{ matrix.shard }}
+    env:
+      REPRO_NODE_ARGS: ${{ matrix.flags }}
+      LOG: repro.jsonl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: astral-sh/setup-uv@v6
+      - name: Restore build caches
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .venv
+            deps
+            _build
+            .ricestax
+          key: build-${{ runner.os }}-${{ hashFiles('.tool-versions', '.python-version', 'uv.lock', 'mix.lock', 'package-lock.json') }}
+          restore-keys: build-${{ runner.os }}-
+      - name: Install
+        # setup runs lawspec generate under this Node; record crashes, retry up to 3 times.
+        run: |
+          node --version
+          npm ci
+          mix local.hex --force
+          for i in 1 2 3; do
+            set +e; npm run setup; code=$?; set -e
+            echo "{\"step\":\"setup\",\"attempt\":$i,\"status\":$code}" >> setup.jsonl
+            [ "$code" -eq 0 ] && break
+          done
+          [ "$code" -eq 0 ]
+      - run: mix compile
+      - name: Warm checks (8 rounds)
+        run: node scripts/tl71-repro.mjs $LOG "$(command -v node)" check 8 warm
+      - name: Warm sequences (2 rounds)
+        run: node scripts/tl71-repro.mjs $LOG "$(command -v node)" seq 2 warm
+      - name: Cold sequences (2 rounds)
+        run: node scripts/tl71-repro.mjs $LOG "$(command -v node)" seq 2 cold
+      - name: Summary
+        if: always()
+        run: |
+          cat setup.jsonl 2>/dev/null || true
+          node -e '
+            const fs=require("fs"); if(!fs.existsSync("repro.jsonl")) process.exit(0);
+            const rows=fs.readFileSync("repro.jsonl","utf8").trim().split("\n").map(JSON.parse);
+            for (const r of rows) console.log([r.node,r.flags||"-",r.mode,r.cache,r.round,r.component,r.step,r.status,r.signal,r.ms].join("\t"));
+            const bad=rows.filter(r=>r.status!==0);
+            console.log(`commands=${rows.length} nonzero=${bad.length} sigsegv=${rows.filter(r=>r.signal==="SIGSEGV").length}`);
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repro-node${{ matrix.node }}${{ matrix.flags }}-${{ matrix.shard }}
+          path: |
+            repro.jsonl
+            setup.jsonl
