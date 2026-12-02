@@ -1,11 +1,14 @@
 """Source generation, input guards and a separately restricted export profile."""
 
 from pathlib import Path
+import atexit
 import copy
+import fcntl
 import json
 import os
 import subprocess
 import tempfile
+import threading
 import torch
 from .kernels import DTYPES
 
@@ -19,33 +22,168 @@ class Diagnostic(ValueError):
         self.code, self.op, self.message = code, op, message
 
 
-def elixir(action, graph, *arguments):
-    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-        json.dump(graph, f, allow_nan=False)
-        f.flush()
-        env = dict(os.environ, MIX_ENV="dev")
-        proc = subprocess.run(
-            [
-                "mix",
-                "run",
-                "--no-compile",
-                "scripts/graph.exs",
-                action,
-                f.name,
-                *arguments,
-            ],
+# Graph actions run in Elixir (TL-23). Inside ``tensorloom.worker`` they go
+# back up the channel Elixir opened. Otherwise long-lived
+# ``mix run scripts/graph.exs serve`` workers answer them, one JSON line per
+# request. A call takes an idle worker or starts one, so threads do not wait
+# for each other; a single-threaded process starts exactly one.
+# ``scripts/graph.exs`` keeps the one-shot form.
+_channel = None
+_idle = []  # workers not serving a request, most recently used last
+_started = []  # every worker this process started, for shutdown
+_pool_lock = threading.Lock()
+
+
+def use_channel(channel):
+    """Answer graph actions through the Elixir VM that started this process."""
+    global _channel
+    _channel = channel
+
+
+class _ElixirWorker:
+    def __init__(self):
+        self.owner = os.getpid()
+        # Elixir's standard error, collected one request at a time for
+        # failure messages. O_APPEND, so emptying it between requests is safe.
+        self.stderr = tempfile.TemporaryFile()
+        fd = self.stderr.fileno()
+        fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_APPEND)
+        self.proc = subprocess.Popen(
+            ["mix", "run", "--no-compile", "scripts/graph.exs", "serve"],
             cwd=ROOT,
-            env=env,
+            env=dict(os.environ, MIX_ENV="dev"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self.stderr,
             text=True,
-            capture_output=True,
+            encoding="utf-8",
         )
-    if proc.returncode:
+        self.exchange(self.handshake)
+
+    def handshake(self):
+        if self.receive() != {"ready": True}:
+            self.fail("unexpected first line")
+
+    def alive(self):
+        return self.owner == os.getpid() and self.proc.poll() is None
+
+    def request(self, line):
+        """Return the response and what Elixir printed while producing it."""
+
+        def step():
+            self.send(line)
+            return self.receive(), self.printed()
+
+        return self.exchange(step)
+
+    def exchange(self, step):
+        """Run one write/read step; if it is interrupted, discard the worker.
+
+        A reply left unread in the pipe would be taken as the answer to the
+        next request, so an interrupted worker must not be reused.
+        """
         try:
-            failure = json.loads(proc.stdout)["diagnostics"][0]
-        except (ValueError, KeyError, IndexError):
-            raise Diagnostic("validator-failed", proc.stdout + proc.stderr) from None
-        raise Diagnostic(failure["code"], failure["message"], failure.get("op"))
-    return json.loads(proc.stdout)
+            return step()
+        except Diagnostic:
+            raise
+        except BaseException:
+            self.proc.kill()
+            self.proc.wait()
+            raise
+
+    def send(self, line):
+        try:
+            self.proc.stdin.write(line + "\n")
+            self.proc.stdin.flush()
+        except BrokenPipeError:
+            # The worker exited; report what it printed.
+            self.fail("")
+
+    def receive(self):
+        line = self.proc.stdout.readline()
+        try:
+            return json.loads(line)
+        except ValueError:
+            self.fail(line)
+
+    def printed(self):
+        """Return and clear what Elixir wrote to standard error since the last call."""
+        fd = self.stderr.fileno()
+        data = os.pread(fd, os.fstat(fd).st_size, 0)
+        os.ftruncate(fd, 0)
+        return data.decode("utf-8", "replace")
+
+    def fail(self, seen):
+        """Stop the worker and report what it printed during this request."""
+        self.close()
+        raise Diagnostic(
+            "validator-failed", seen + self.proc.stdout.read() + self.printed()
+        )
+
+    def close(self):
+        if self.proc.poll() is None:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+
+def _checkout():
+    with _pool_lock:
+        while _idle:
+            worker = _idle.pop()
+            if worker.alive():
+                return worker
+    worker = _ElixirWorker()
+    with _pool_lock:
+        _started[:] = [w for w in _started if w.alive()] + [worker]
+    return worker
+
+
+def _checkin(worker):
+    if worker.alive():
+        with _pool_lock:
+            _idle.append(worker)
+
+
+def _close_workers():
+    for worker in _started:
+        if worker.alive():
+            worker.close()
+
+
+atexit.register(_close_workers)
+
+
+def elixir(action, graph, *arguments):
+    line = json.dumps(
+        {"action": action, "graph": graph, "args": list(arguments)}, allow_nan=False
+    )
+    if _channel is not None:
+        # The calling VM's standard error is its own; nothing to collect.
+        response, printed = _channel.call(line), ""
+    else:
+        worker = _checkout()
+        try:
+            response, printed = worker.request(line)
+        finally:
+            _checkin(worker)
+    if "ok" in response:
+        return response["ok"]
+    try:
+        failure = response["diagnostics"][0]
+    except (KeyError, IndexError, TypeError):
+        # A crash. As with the one-shot script, the message is what Elixir
+        # printed during the request, ending with the error.
+        raise Diagnostic(
+            "validator-failed", printed + response.get("crash", json.dumps(response))
+        ) from None
+    raise Diagnostic(failure["code"], failure["message"], failure.get("op"))
 
 
 def guard_inputs(specs, values, constraints):

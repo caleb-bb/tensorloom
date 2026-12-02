@@ -11,6 +11,14 @@ supported PyTorch models through FX or export. Executable LawSpec contracts
 check shapes, graph transformations, numerical results, gradients and state.
 See ref:DEC-compiler and ref:DEC-build-artifacts.
 
+## Repository
+
+The canonical repository is
+[caleb-bb/tensorloom](https://github.com/caleb-bb/tensorloom). Development,
+issues and the backlog live there. It is a fork of `brain-fuel/tensorloom`,
+where the project started; LawSpec and the other `brain-fuel` tools linked
+below are separate projects.
+
 ## Install and run the demo
 
 Install these tools first:
@@ -25,7 +33,7 @@ Install these tools first:
 Then run:
 
 ```sh
-git clone https://github.com/brain-fuel/tensorloom.git
+git clone https://github.com/caleb-bb/tensorloom.git
 cd tensorloom
 npm ci
 mix local.hex --force
@@ -119,7 +127,12 @@ File.write!("artifacts/relu.py", source)
 
 Generated modules import `tensorloom`. For Python scripts, use
 `PYTHONPATH=python uv run --locked python your_script.py` from the repository root.
-Python APIs invoke the compiled Elixir validator, so run setup first.
+Python APIs invoke the compiled Elixir validator, so run setup first. Each
+side keeps long-lived workers of the other that speak line-delimited JSON. A
+Python process starts an Elixir worker on first use, plus one more for each
+thread that calls while the others are busy. An Elixir VM keeps up to one
+Python worker per scheduler, and at least two, for `compile/2`.
+`scripts/graph.exs` and `python -m tensorloom.cli` keep the one-shot form.
 
 ```python
 import torch

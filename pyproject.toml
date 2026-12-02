@@ -3,6 +3,8 @@ name = "tensorloom"
 version = "0.2.0"
 requires-python = ">=3.13,<3.14"
 dependencies = ["torch==2.14.1"]
+[project.urls]
+Repository = "https://github.com/caleb-bb/tensorloom"
 [dependency-groups]
 dev = [
     "pytest==8.4.2",

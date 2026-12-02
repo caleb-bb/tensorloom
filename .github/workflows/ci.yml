@@ -1,0 +1,150 @@
+# TL-01. The steps below are the gates in CLAUDE.md, section "Gates".
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Canon runs under Node 24: the pinned Canon CLI segfaults under
+      # Node 22 on Linux (TL-01). Everything else runs under Node 22, which
+      # the second setup-node puts first on PATH.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Record Canon's Node
+        run: echo "TENSORLOOM_CANON_NODE=$(command -v node)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Toolchain versions
+        run: |
+          node --version
+          "$TENSORLOOM_CANON_NODE" --version
+          elixir --version
+          uv --version
+
+      - name: Restore build caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            .venv
+            deps
+            _build
+            .ricestax
+          key: build-${{ runner.os }}-${{ hashFiles('.tool-versions', '.python-version', 'uv.lock', 'mix.lock', 'package-lock.json') }}
+          restore-keys: build-${{ runner.os }}-
+
+      - name: Install
+        run: |
+          npm ci
+          mix local.hex --force
+          npm run setup
+
+      - name: mix format --check-formatted
+        run: mix format --check-formatted
+
+      - name: mix compile
+        run: mix compile
+
+      - name: npm run verify
+        id: verify
+        # Exit 2 (Canon review pending) is a distinct, non-failing status.
+        # Exit 1 fails the build; the summary's outcome says why.
+        run: |
+          set +e
+          npm run verify
+          code=$?
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; then exit 0; fi
+          exit "$code"
+
+      - name: Report verification
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = "artifacts/verification-summary.json";
+            const out = [];
+            out.push("## Verification");
+            out.push("");
+            out.push(`npm run verify exit: ${process.env.VERIFY_EXIT || "not run"}`);
+            if (!fs.existsSync(path)) {
+              out.push("", "No verification summary was written.");
+            } else {
+              const s = JSON.parse(fs.readFileSync(path, "utf8"));
+              out.push(`Outcome: **${s.outcome}**`, "");
+              out.push("| Component | Definitions | Native | Cases | Passed | Failed |");
+              out.push("| --- | --- | --- | --- | --- | --- |");
+              for (const [name, c] of Object.entries(s.components || {})) {
+                const k = c.cases || {};
+                out.push(`| ${name} | ${c.definitions} | ${c.native} | ${k.total ?? "?"} | ${k.passed ?? 0} | ${k.failed ?? 0} |`);
+              }
+              const canon = s.canon || {};
+              out.push("", `Canon under Node ${canon.node}: ${canon.status} (vet: ${canon.reviewSignal || canon.reviewExitCode}, check: ${canon.signal || canon.exitCode})`);
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
+            console.log(out.join("\n"));
+          '
+        env:
+          VERIFY_EXIT: ${{ steps.verify.outputs.exit }}
+
+      - name: Canon logs
+        if: always()
+        # canon check exits 1 both for pending review and for findings; read the logs.
+        run: |
+          for f in artifacts/canon-review.log artifacts/canon-validation.log; do
+            echo "::group::$f"
+            cat "$f" 2>/dev/null || echo "(not written)"
+            echo "::endgroup::"
+          done
+
+      - name: mix test
+        # Runs even when verify failed, so every gate is reported; the job still fails.
+        if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
+        run: mix test
+
+      - name: npm run demo
+        # Runs even when verify failed, so every gate is reported; the job still fails.
+        if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
+        run: npm run demo
+
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports
+          if-no-files-found: warn
+          # The per-case reports live under .lawspec/, which v4 skips by default.
+          include-hidden-files: true
+          path: |
+            artifacts/*-native.json
+            artifacts/verification-summary.json
+            artifacts/canon-*.log
+            .lawspec/reports/
+            python/.lawspec/reports/

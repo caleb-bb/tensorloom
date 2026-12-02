@@ -55,7 +55,7 @@ Decided by the maintainer on 2026-11-30:
 | | Elixir frontend | Python backend |
 |---|---|---|
 | Manifest | `lawspec.edn` | `python/lawspec.edn` |
-| Laws | `laws/*.lawspec` | `python/laws/conformance.lawspec` |
+| Laws | `laws/*.lawspec` | `python/laws/conformance.lawspec` and the shared `laws/tolerance.lawspec` |
 | Adapters | `lib/tensorloom/law_adapters.ex` | `python/tensorloom/law_native.py`; types in `law_domain.py`; generators in `law_generators.py` |
 | Other authored tests | `test/core_test.exs` | none — do not add pytest files |
 
@@ -63,7 +63,7 @@ Decided by the maintainer on 2026-11-30:
   `:native-bindings` in its manifest. A new one needs a binding there.
 - `lawspec.edn` lists its law files by name under `:sources`. A new Elixir law
   file is not checked until it is added there. The Python manifest takes the
-  whole `laws` directory.
+  whole `laws` directory and `../laws/tolerance.lawspec`.
 - `priv/operations.json` is the only list of operations. Both runtimes read it.
 - Build output, git-ignored — never edit or commit, and never put authored
   code there: `generated/`, `test/support/`, `test/*_lawspec_test.exs`,
@@ -72,26 +72,21 @@ Decided by the maintainer on 2026-11-30:
 
 ## Order of work
 
-*Provisional until TL-04 merges. That change replaces this section with a
-pointer to its contributor document.*
+For any behaviour change, follow
+[`docs/how-to/law-first-contribution.md`](docs/how-to/law-first-contribution.md):
+law and bounded domain, generate, adapter, implementation, gates. A new law
+also gets a mutation that it must reject: the mutation's law-file part is
+written with the law, before the review stop, and its defect is injected after
+the implementation. The page says how on each side. Three of its rules hold
+for every task:
 
-For any behaviour change:
-
-1. Write or extend the law and its bounded domain. Stop for review of the law
-   diff unless told to proceed.
-2. `npm run generate`.
-3. Write the adapter: build inputs, call the public API, return observations.
-   No assertions, no boolean verdicts, no fixture narrower than the law's title.
-4. Implement.
-5. For a new law, add a mutation it must reject.
-6. Run the gates. Iterate on the implementation, not the law.
-
-A new operation is one registry entry, its shape rule, a kernel per lowering
-and a law. A change to the registry schema or the JSON graph format lands in
-both runtimes together.
-
-Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file, never
-from memory.
+- Stop after writing or extending the law, for review of the law diff, unless
+  told to proceed.
+- The adapter rule: an adapter builds inputs, calls the public API and returns
+  observations. No assertions, no boolean verdicts, no fixture narrower than
+  the law's title.
+- Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file,
+  never from memory.
 
 ## Red suite
 
@@ -102,39 +97,47 @@ from memory.
 
 ## Gates
 
-*Provisional until TL-01 merges. That change replaces this section with the CI
-workflow's exact steps. Until then these commands, executed by hand on
-2026-11-30, are the gates.*
+The gates are the steps of `.github/workflows/ci.yml`, job `gates`. It runs on
+every push to any branch and on every pull request. Run the same steps by hand
+before every push.
 
 Fresh checkout (Node ≥ 22, uv, and the versions in `.tool-versions`):
 `npm ci`, `mix local.hex --force`, `npm run setup`. The maintainer's
 "Tensorloom" cloud environment has a setup script that does this; it is not in
 the repository yet (TL-59).
 
-Before every push:
-
 ```bash
 mix format --check-formatted
-mix compile                    # Python calls the dev build with --no-compile; without this it tests stale Elixir
-rm -rf .lawspec/cache python/.lawspec/cache  # LawSpec check can segfault on a cached run; see Known hazards
-npm run verify                 # regenerates, runs both LawSpec components, then Canon; about 6 minutes
+mix compile                    # Python calls the dev build with --no-compile; verify also compiles first
+npm run verify                 # compiles, regenerates, runs both LawSpec components, then Canon; about 8 minutes
 mix test                       # adds the authored ExUnit tests
+npm run demo
 ```
 
-- `npm run verify` exits **0** (all passed), **2** (tests passed, Canon review
-  pending) or **1** (a definition or test failed, or Canon did not run
-  cleanly).
-- **Where Canon crashes**, verify prints
-  `<component>: LawSpec native execution passed` for both components and then
-  exits 1. That counts as: LawSpec passed, Canon not run. You may push. Say so
-  in the PR. A change to `docs/`, `canonical_decisions.yaml` or
+- `npm run verify` exits **0** (all passed), **2** (executable checks passed,
+  Canon review pending) or **1** (anything else). CI treats 0 and 2 as passing
+  and fails on 1.
+- Every run writes `artifacts/verification-summary.json`. Its `outcome` says
+  which case happened: `passed`, `canon-review-pending`, `compile-failed`,
+  `definitions-failed`, `generation-failed`, `tests-failed`, `canon-crashed`
+  or `canon-unexpected-status`. Verify also prints `verify outcome: …` last.
+- Case counts are in the summary under `components.<name>.cases` (total,
+  passed, failed, skipped), counted from LawSpec's per-case reports in
+  `.lawspec/reports/` and `python/.lawspec/reports/`. CI writes them to the job
+  summary. `artifacts/*-native.json` lists the laws that ran, not cases.
+- Canon runs under the Node that `TENSORLOOM_CANON_NODE` names, else the Node
+  running verify. CI sets it to Node 24, where Canon runs; everything else runs
+  under Node 22. Set it to a Node 24 binary to run Canon by hand.
+- **Where Canon crashes** (outcome `canon-crashed`), both components printed
+  `<component>: LawSpec native execution passed (N cases)` and verify exits 1.
+  That counts as: LawSpec passed, Canon not run. You may push. CI shows this
+  as a failed `npm run verify` step and still runs the later steps. Say so in
+  the PR. A change to `docs/`, `canonical_decisions.yaml` or
   `canonical_refs.yaml` is then unchecked by Canon; say that too.
 - Any other exit 1 is a failure. Use the Red suite rules.
-- Case counts are in `artifacts/elixir-native.stderr.log` (ExUnit's
-  `Result: N passed`) and `artifacts/pytorch-native.stderr.log` (one pytest
-  `N passed in …` line per run; add them). `artifacts/*-native.json` lists
-  the laws that ran (`ran`) and whether all passed (`ok`), not case counts.
-  `artifacts/verification-summary.json` is not written when Canon crashes.
+- CI uploads `verification-reports`: the native reports, the summary, the
+  Canon logs and LawSpec's per-case reports. It also prints the Canon logs in
+  the job log: `canon check` exits 1 both for pending review and for findings.
 - `npm run verify -- --cached` is for iterating. Report a fresh run.
 - Invoke the tools through the npm scripts, or as
   `node node_modules/lawspec/bin/lawspec.mjs` and
@@ -143,6 +146,7 @@ mix test                       # adds the authored ExUnit tests
   `node node_modules/lawspec/bin/lawspec.mjs check --config <manifest>`.
 - The generated tests pass the format check as emitted. If the check fails on
   a generated file, regenerate; do not format build output by hand.
+- `lawspec fmt --check` is not a gate.
 - Report each gate as passed, failed or not run. Never infer a pass. Results
   are sampled or finite evidence: give case counts and the domain, and do not
   write "proven".
@@ -197,15 +201,17 @@ Flag these. Do not silently fix, copy or work around them.
   operations appear in no executed case. A green suite does not show those
   operations are correct (TL-29).
 - Canon review is pending for every record, so a clean `npm run verify` exits 2.
-- The pinned Canon CLI segfaults on `canon vet` under Node 22.23.5 in a Linux
-  container, on untouched `main`. See Gates for what to do.
-- The pinned LawSpec 0.31.0 CLI can segfault in `lawspec check` when it reads
-  its own cache: `.lawspec/cache` for `lawspec.edn`, `python/.lawspec/cache`
-  for `python/lawspec.edn`. Whether it does depends on the law files' content;
-  a same-length comment change can trigger it, and an edit can move it from one
-  component to the other. A run with no cache passes. Symptom: verify prints
-  `elixir-definitions` or `pytorch-definitions`, then exits 1 with no further
-  output. Clear both caches before verify, as in Gates, and say so in the PR
-  (TL-52).
+- The pinned Canon CLI segfaults on both `canon vet` and `canon check` under
+  Node 22.23.5 on Linux, on untouched `main`, in a container and on GitHub's
+  runners. It runs under Node 24.22.3 on the runners, so CI runs Canon there.
+  See Gates for what to do.
+- The pinned LawSpec 0.31.0 CLI segfaults intermittently under Node 22.23.5
+  on Linux, in `lawspec check` and `lawspec test`, for either component. How
+  often depends on the law files' content; a warm `.lawspec/cache` or
+  `python/.lawspec/cache` makes it more likely, but a cold run has crashed too.
+  Verify then reports `definitions-failed` or `tests-failed` (signal SIGSEGV).
+  Under Node 24.22.3 the same commands passed every time in a container, but
+  CI runs LawSpec under Node 22 (TL-71). Clear both caches before running the
+  gates by hand, and say so in the PR.
 - One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
   files you are not changing.
