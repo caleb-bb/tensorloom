@@ -7,10 +7,12 @@ title: Change Tensorloom behaviour law first
 
 Every behaviour change in Tensorloom starts from a LawSpec law. The law states
 the contract over a bounded domain. An adapter only gathers what the
-implementation does. The implementation is then made to satisfy the law, and a
-deliberate defect, a *mutation*, shows that the law can fail. LawSpec owns the
-domain, the comparison and mutation rejection; adapters contain no conformance
-assertions (ref:DEC-law-owned-conformance). Generated code stays local
+implementation does. The implementation is then made to satisfy the law. A
+new law also gets a deliberate defect, a *mutation*, that shows the law can
+fail: its law-file part is written with the law, and its defect is injected
+after the implementation. LawSpec owns the domain, the comparison and mutation
+rejection; adapters contain no conformance assertions
+(ref:DEC-law-owned-conformance). Generated code stays local
 (ref:DEC-build-artifacts).
 
 This page gives the order of work. `CLAUDE.md` holds the rest of the contract:
@@ -146,6 +148,14 @@ These rules hold on both sides:
   defect uses that same witness. Otherwise the mutation law can pass without
   showing anything: if the witness already fails, or the two runs use
   different witnesses, the comparison fails with or without the defect.
+- The corrupted value stays valid: every later step on the law's code path
+  accepts it. A value that validation rejects is caught by validation, not by
+  the law; if a defect can only be modelled that way, choose another defect,
+  or stop and ask. An adapter that fails on a diagnostic turns a breach into
+  an error. One that reports the diagnostic as its result instead, as
+  Python's `infer_shape` reports `rejected`, would let the mutation law pass,
+  so for such an adapter add a third law over the sum type: the mutant's
+  result on the witness is not a diagnostic.
 - The defect exists only for the duration of the mutated call. Default
   behaviour, and every other test, never sees it.
 - A mutation is evidence. Removing or weakening one needs the maintainer's
@@ -192,10 +202,15 @@ the code that builds the witness's module, such as `compiled()` or
 violate observable conformance", predates the titling rule above and is not
 changed here.
 
-A mutation of any other Python law, such as the shape law, gets its own
-law-file part, as on the Elixir side below: the law's relation as a named
-`Bool` function, its own sum type, a mutant declaration, a witness function
-and the two laws. Inject its defect in one of the two ways above. This has not
+A mutation of any other Python law gets its own law-file part, as on the
+Elixir side below: the law's relation as a named `Bool` function, its own sum
+type, a mutant declaration, a witness function and the two laws. Inject its
+defect at a seam on that law's code path. A kernel patch or a source rewrite
+reaches only laws that run Tensorloom's PyTorch code. The shape law, for
+example, gets its result from Elixir through the `elixir()` bridge, so its
+seam is that bridge: for the call, patch `elixir` where `law_native.py`
+imports it, and corrupt the result it returns. That adapter reports
+diagnostics as results, so it also needs the third law above. This has not
 been executed yet; if it does not fit, stop and ask.
 
 ### Elixir: the pattern to use
@@ -248,12 +263,11 @@ In `lib/tensorloom/law_adapters.ex`, with the adapter:
   The mutant passes them with exactly one replaced by a private wrapper,
   which calls the real function and corrupts its argument or result. A later
   change to the adapter's pipeline then reaches the mutant too.
-- **Keep the corrupted value valid.** Every later call in the pipeline must
-  accept it. The fallible public functions validate their input, so a value
-  the next call rejects never reaches the law: the mutant ends in an error,
-  and an error is not a rejection by the law. If a defect can only be
-  modelled by a value the next call rejects, it is caught by validation, not
-  by the law; choose another defect, or stop and ask.
+- **Keep the corrupted value valid**, as the rules above require. The
+  fallible public functions validate their input. If the pipeline unwraps
+  `{:ok, value}`, a value the next call rejects ends the mutant in an error,
+  which is not a rejection by the law. If it returns diagnostics as its
+  result instead, add the third law that the rules above describe.
 
 For example, TL-05's two mutations target two different laws, so they get two
 sum types, such as `CodecMutation` and `RewriteMutation`, each with its own

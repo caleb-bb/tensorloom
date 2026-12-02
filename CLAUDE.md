@@ -74,9 +74,11 @@ Decided by the maintainer on 2026-11-30:
 
 For any behaviour change, follow
 [`docs/how-to/law-first-contribution.md`](docs/how-to/law-first-contribution.md):
-law and bounded domain, generate, adapter, implementation, a mutation the law
-rejects, gates. It also says how a mutation is injected on each side. Three of
-its rules hold for every task:
+law and bounded domain, generate, adapter, implementation, gates. A new law
+also gets a mutation that it must reject: the mutation's law-file part is
+written with the law, before the review stop, and its defect is injected after
+the implementation. The page says how on each side. Three of its rules hold
+for every task:
 
 - Stop after writing or extending the law, for review of the law diff, unless
   told to proceed.
