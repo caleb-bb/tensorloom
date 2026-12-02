@@ -75,7 +75,16 @@ Decided by the maintainer on 2026-11-30:
 For any behaviour change, follow
 [`docs/how-to/law-first-contribution.md`](docs/how-to/law-first-contribution.md):
 law and bounded domain, generate, adapter, implementation, a mutation the law
-rejects, gates. It also says how a mutation is injected on each side.
+rejects, gates. It also says how a mutation is injected on each side. Three of
+its rules hold for every task:
+
+- Stop after writing or extending the law, for review of the law diff, unless
+  told to proceed.
+- The adapter rule: an adapter builds inputs, calls the public API and returns
+  observations. No assertions, no boolean verdicts, no fixture narrower than
+  the law's title.
+- Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file,
+  never from memory.
 
 ## Red suite
 
