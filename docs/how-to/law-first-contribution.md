@@ -20,14 +20,17 @@ disagree, stop and flag it.
 
 ## The order
 
-1. Write or extend the law and its bounded domain.
+1. Write or extend the law and its bounded domain. For a new law, also write
+   the law-file part of its mutation, which step 5 describes.
 2. Run `npm run generate`.
 3. Write the adapter.
 4. Implement.
-5. For a new law, add a mutation the law must reject.
+5. For a new law, inject its mutation and check that the law rejects it.
 6. Run the gates. Iterate on the implementation, not the law.
 
 Stop after step 1 for review of the law diff, unless you were told to proceed.
+That diff includes the mutation's law-file part, so the laws that show the
+suite can fail are reviewed with the law they test.
 
 A new operation is one entry in `priv/operations.json`, its shape rule, a kernel
 for each lowering its entry lists under each target, and a law. Every operation
@@ -51,6 +54,10 @@ Bound the domain explicitly:
 
 Keep known answers as example rows or `example` blocks next to the `for all`
 definition, as the shape laws do.
+
+For a new law, write the law-file part of its mutation now: the defect
+constructors and, on the Elixir side, the relation, the witnesses and the two
+laws that step 5 describes.
 
 Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file,
 never from memory.
@@ -102,17 +109,24 @@ hazards", and TL-05 removes them. Do not copy them.
 Change the implementation until the law passes. If the law looks wrong, do not
 change it on your own: follow "Red suite" in `CLAUDE.md`.
 
-## 5. Add a mutation the law must reject
+## 5. Inject a mutation the law must reject
 
 A passing law is weak evidence on its own: a law that cannot fail also passes. A
 mutation is a named, deliberate defect in the code path the law exercises. The
 law's own comparison must reject it on a stated input, its *witness*. That shows
 the law can tell the defect from correct behaviour.
 
+A mutation has a part in the law file and a native part. The law-file part is
+written in step 1, with the law, so it is reviewed with it. The native part
+comes after the implementation.
+
 These rules hold on both sides:
 
 - The defect is rejected by the comparison of the law it targets, not by a new
-  or weaker check written for the mutation.
+  or weaker check written for the mutation. So the targeted law states its
+  relation through a named LawSpec function returning `Bool`, and the mutation
+  law calls that same function. In Python, the conformance law and its
+  mutation law both call `equivalent`.
 - Each targeted law's mutations form a finite, named domain: a sum type with
   one constructor per defect. Mutations that target different laws get
   separate sum types with distinct names, even in the same law file.
@@ -155,12 +169,16 @@ The defect is injected in one of two ways:
   `unittest.mock.patch.object` only while the case runs. `ReverseMask` wraps
   `kernels.execute`; `BiasedVariance` wraps `kernels.batch_expanded`.
 - **Rewrite generated source.** `mutated` passes the defect's name to
-  `run_case`, which edits the generated module's source before loading it.
-  `DuplicateParameter` and `ExecuteBothBranches` work this way.
+  `run_case`, which passes it on to the code that builds the witness's module.
+  That code edits the generated source before loading it: `compiled()` does so
+  for `DuplicateParameter`, and `control_case()` for `ExecuteBothBranches`.
+  `mutated` itself never sees the source.
 
-To add a Python mutation: add a constructor to `Mutation`, define it in
-`law_domain.py`, bind it in `python/lawspec.edn`, give it a witness in
-`mutation_case`, and inject it in `mutated` by one of the two ways above.
+To add a Python mutation, add a constructor to `Mutation` in step 1, with the
+law. Then define it in `law_domain.py`, bind it in `python/lawspec.edn` and
+give it a witness in `mutation_case`. Inject it in one of the two ways above: a
+kernel patch goes in `mutated`; a source rewrite goes in the code that builds
+the witness's module, such as `compiled()` or `control_case()`.
 
 ### Elixir: the pattern to use
 
@@ -170,50 +188,66 @@ rather than work around it.
 
 The BEAM has no equivalent of `patch.object` without a new dependency, and
 adding one needs approval. So the defect is injected in the adapter, at the
-public API boundary. Do this once for each targeted law:
+public API boundary. Do this once for each targeted law.
 
-1. **Declare the domain** in the law file of the targeted law, so `:sources`
-   does not change. Declare a sum type with one constructor per defect, named
-   for the law it targets, and a mutant function that takes a defect and the
-   targeted law's input and returns the targeted adapter's result type. Write
-   the witness as a LawSpec function in the same file, from the sum type to
-   the targeted law's input, so each witness exists once and LawSpec owns it.
-2. **Bind** the type, each constructor and the mutant function under
-   `:native-bindings` in `lawspec.edn`. The witness function is LawSpec code
-   and needs no binding. The constructors are unit constructors
-   (`:style "unit"`), each an empty struct defined in
-   `lib/tensorloom/law_adapters.ex` beside `Tensorloom.MatrixShape`. The
-   pinned LawSpec package's own example,
-   `node_modules/lawspec/examples/native-payments/elixir`, binds unit
-   constructors this way (ref:lawspec-native-bindings).
-3. **Share the pipeline** in `lib/tensorloom/law_adapters.ex`. Put the
-   targeted adapter's sequence of public API calls in one private function
-   that takes, as arguments, the calls a defect may replace. The bound adapter
-   passes the real functions. The mutant passes them with exactly one replaced
-   by a private wrapper, which calls the real function and corrupts its
-   argument or result. A later change to the adapter's pipeline then reaches
-   the mutant too, instead of leaving it testing an old copy.
-4. **State the law**: for every defect, on its witness, the targeted
-   adapter's result satisfies the targeted law's relation and the mutant's
-   result does not. The first half shows that the witness passes without the
-   defect; the second, that the law rejects the defect. Write the check as a
-   LawSpec function returning `Bool` that takes the witness and both results,
-   the way `equivalent` in `python/laws/conformance.lawspec` takes two
-   observations, and state that it `must be true`, as the conformance law
-   does with `equivalent`. Where the targeted law says `must be`, the check
-   compares with `=`. Copy `and`, `not` and `=` from `equivalent` and
-   `tensorsAtDiffer` in that file.
+In the targeted law's file, as part of step 1 (keeping all of it in that file
+means `:sources` does not change):
+
+- **Name the relation.** Write the targeted law's comparison as a LawSpec
+  function returning `Bool`, from the law's input and the adapter's result.
+  State the targeted law as that function, applied to the input and to the
+  adapter's result on it, which `must be true`. This is how the conformance
+  law in `python/laws/conformance.lawspec` uses `equivalent`; copy the form
+  from there.
+- **Declare the domain.** Declare a sum type with one constructor per defect,
+  named for the law it targets, and a mutant function that takes a defect and
+  the targeted law's input and returns the adapter's result type. Write the
+  witness as a LawSpec function from the sum type to the targeted law's
+  input, so each witness exists once and LawSpec owns it.
+- **State two laws over the sum type**, both calling the relation on the
+  witness. The first applies it to the witness and the adapter's result on
+  the witness, and that `must be true`: the witness passes without the
+  defect. The second applies it to the witness and the mutant's result on the
+  same witness, and that `must be false`: the law rejects the defect. The
+  conformance law and its mutation law state `equivalent` the same two ways.
+
+In `lib/tensorloom/law_adapters.ex` and `lawspec.edn`, with the adapter:
+
+- **Bind** the type, each constructor and the mutant function under
+  `:native-bindings` in `lawspec.edn`. The relation and the witness function
+  are LawSpec code and need no binding. The constructors are unit
+  constructors (`:style "unit"`), each an empty struct defined in
+  `lib/tensorloom/law_adapters.ex` beside `Tensorloom.MatrixShape`. The
+  pinned LawSpec package's own example,
+  `node_modules/lawspec/examples/native-payments/elixir`, binds unit
+  constructors this way (ref:lawspec-native-bindings).
+- **Share the pipeline.** Put the targeted adapter's sequence of public API
+  calls in one private function, with one function argument for each call a
+  defect may replace. Each call site gets its own argument, even when two of
+  them call the same public function, so a defect replaces one call and not
+  every call to that function. The bound adapter passes the real functions.
+  The mutant passes them with exactly one replaced by a private wrapper,
+  which calls the real function and corrupts its argument or result. A later
+  change to the adapter's pipeline then reaches the mutant too.
+- **Keep the corrupted value valid.** Every later call in the pipeline must
+  accept it. The fallible public functions validate their input, so a value
+  the next call rejects never reaches the law: the mutant ends in an error,
+  and an error is not a rejection by the law. If a defect can only be
+  modelled by a value the next call rejects, it is caught by validation, not
+  by the law; choose another defect, or stop and ask.
 
 For example, TL-05's two mutations target two different laws, so they get two
 sum types, such as `CodecMutation` and `RewriteMutation`, each with its own
-mutant function and mutation law. The codec adapter runs encode and decode
-through one private function that takes the decode step as an argument: the
-adapter passes `Tensorloom.decode/1`, and the "codec that drops metadata"
-mutant passes a wrapper that calls `Tensorloom.decode/1` and deletes the
-metadata from the decoded graph. The "expand that renames a shared state
-reference" mutant passes, in place of `Tensorloom.expand/1`, a wrapper that
-calls it and renames one reference to a shared state binding in the expanded
-graph.
+relation, witness function, mutant function and pair of laws. The codec
+pipeline takes the decode call as an argument: the adapter passes
+`Tensorloom.decode/1`, and the "codec that drops metadata" mutant passes a
+wrapper that calls it and deletes the metadata from the decoded graph. In the
+rewrite pipeline, expanding the collapsed graph and expanding it again to
+check stability are separate arguments, and the "expand that renames a shared
+state reference" mutant replaces only the first. Its wrapper points one use of
+a shared parameter at a new parameter holding a copy of its data. The graph
+stays valid, but two parameters now exist where the notation allows one
+(ref:DEC-state).
 
 Do not inject the defect any other way:
 
