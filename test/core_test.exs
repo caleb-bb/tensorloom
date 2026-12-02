@@ -519,7 +519,7 @@ defmodule Tensorloom.PythonWorkerTest do
   end
 
   test "a stuck request blocks only its own caller" do
-    assert System.schedulers_online() > 1, "the pool needs room for a second worker"
+    # The pool always has room for at least two workers.
     assert {:ok, source} = P.compile(relu(), lowering: :native)
     stuck = next_worker()
 
@@ -534,29 +534,92 @@ defmodule Tensorloom.PythonWorkerTest do
     assert Task.await(blocked, 60_000) == {:ok, source}
   end
 
-  test "a worker whose caller dies mid-request is stopped, not reused" do
+  test "a request abandoned before it starts leaves the worker's Python process alone" do
     assert {:ok, source} = P.compile(relu(), lowering: :native)
     worker = next_worker()
-    {:os_pid, os_pid} = Port.info(worker_port(), :os_pid)
-    ref = Process.monitor(worker)
+    port = worker_port()
 
     :sys.suspend(worker)
     caller = spawn(fn -> P.compile(relu(), lowering: :native) end)
     wait_until(fn -> elem(Process.info(worker, :message_queue_len), 1) >= 1 end)
     Process.exit(caller, :kill)
+    :sys.resume(worker)
 
-    assert_receive {:DOWN, ^ref, :process, ^worker, :killed}, 5_000
-
-    wait_until(fn ->
-      match?(
-        {_, 1},
-        System.cmd("kill", ["-0", Integer.to_string(os_pid)], stderr_to_stdout: true)
-      )
-    end)
-
-    refute Map.has_key?(:sys.get_state(Tensorloom.PythonWorker).workers, worker)
+    # The worker drops the request without sending it, and is reused.
+    assert :sys.get_state(worker).port == port
     assert P.compile(relu(), lowering: :native) == {:ok, source}
+    assert worker_port() == port
   end
+
+  test "a request abandoned mid-work stops its Python process, and the worker is reused" do
+    dir = site_dir()
+    busy = Path.join(dir, "busy")
+
+    # compile_source records the process ID and log, then works for ten minutes.
+    File.write!(Path.join(dir, "sitecustomize.py"), """
+    import os
+    import sys
+    import time
+    import tensorloom.compiler
+
+
+    def compile_source(*args):
+        with open(#{inspect(busy)}, "w") as f:
+            f.write(f"{os.getpid()} {sys.argv[1]}")
+        time.sleep(600)
+
+
+    tensorloom.compiler.compile_source = compile_source
+    """)
+
+    python = interpreter(~s|export PYTHONPATH="#{dir}:$PYTHONPATH"|)
+    caller = spawn(fn -> P.compile(relu(), lowering: :native, python: python) end)
+    wait_until(fn -> File.read(busy) |> elem(1) |> to_string() =~ " " end, 2_000)
+    [os_pid, log] = busy |> File.read!() |> String.split(" ", parts: 2)
+    assert os_alive?(os_pid)
+
+    %{workers: workers} = :sys.get_state(Tensorloom.PythonWorker)
+    {worker, _} = Enum.find(workers, fn {_, info} -> info.python == python end)
+    Process.exit(caller, :kill)
+
+    # The worker kills the Python process, cleans up and is idle again.
+    assert %{port: nil, log: nil} = :sys.get_state(worker)
+    wait_until(fn -> not os_alive?(os_pid) end)
+    refute File.exists?(Path.dirname(log))
+    assert worker in Map.get(:sys.get_state(Tensorloom.PythonWorker).idle, python, [])
+    assert Process.alive?(worker)
+  end
+
+  test "output on standard output never reaches the protocol" do
+    # A fresh worker's first request carries what the process printed while
+    # starting, as each one-shot command did.
+    python = interpreter("echo 'printed on standard output by a wrapper'")
+    {message, 2} = one_shot("export", failing_export(), python)
+    assert message =~ "printed on standard output by a wrapper"
+
+    assert export(failing_export(), python: python) ==
+             {:error, [%{op: "compile", code: "backend-error", message: message}]}
+
+    assert {:ok, source} = P.compile(relu(), lowering: :native, python: python)
+    refute source =~ "printed on standard output"
+  end
+
+  test "a Python worker's log is in a new directory only this OS user can enter" do
+    assert {:ok, _} = P.compile(relu(), lowering: :native)
+    log = :sys.get_state(next_worker()).log
+    assert %File.Stat{type: :directory, mode: mode} = File.stat!(Path.dirname(log))
+    assert Bitwise.band(mode, 0o777) == 0o700
+  end
+
+  defp site_dir do
+    dir = Path.join(System.tmp_dir!(), "tensorloom-site-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    dir
+  end
+
+  defp os_alive?(os_pid),
+    do: match?({_, 0}, System.cmd("kill", ["-0", os_pid], stderr_to_stdout: true))
 
   defp wait_until(ready, tries \\ 200) when tries > 0 do
     unless ready.() do

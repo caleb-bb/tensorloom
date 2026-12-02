@@ -2,17 +2,18 @@
 
 Each ``Tensorloom.PythonWorker.Instance`` in Elixir's worker pool starts
 ``python -m tensorloom.worker LOG`` once and sends it one JSON request per
-line, ``{"action", "request"}``, with the actions and requests of
-``python -m tensorloom.cli``. Each request gets one JSON line back:
-``{"output": text}`` with what the one-shot command prints on success, or
-``{"error": text}`` with what it prints on failure.
+line on descriptor 3, ``{"action", "request"}``, with the actions and requests
+of ``python -m tensorloom.cli``. Each request gets one JSON line back on
+descriptor 4: ``{"output": text}`` with what the one-shot command prints on
+success, or ``{"error": text}`` with what it prints on failure.
 
-Elixir starts this process with standard error appended to the file ``LOG``
-and its own standard error on descriptor 3. Whatever the process prints while
-it handles a request is collected from ``LOG``. A failure message starts with
-it, as the one-shot command's combined output did. After a success it is
-passed on to Elixir's standard error. If the process dies, Elixir reads
-``LOG`` itself.
+Standard output and error are appended to the file ``LOG``, alone in a
+directory Elixir made for it; standard input is /dev/null; Elixir's own
+standard error is descriptor 5. Nothing printed can reach the protocol.
+Whatever the process prints while it handles a request is collected from
+``LOG``. A failure message starts with it, as the one-shot command's combined
+output did. After a success it is passed on to Elixir's standard error. If
+the process dies, Elixir reads ``LOG`` itself.
 
 While a request runs, graph actions that need Elixir go back up the same pipes
 as ``{"call": request}`` lines and are answered by ``{"reply": response}``
@@ -24,7 +25,8 @@ import os
 import sys
 import traceback
 
-CONSOLE = 3  # Elixir's standard error, set up by Tensorloom.PythonWorker.Instance
+# Set up by Tensorloom.PythonWorker.Instance.
+REQUESTS, RESPONSES, CONSOLE = 3, 4, 5
 
 
 class Channel:
@@ -70,14 +72,19 @@ class Log:
         """Return and clear everything printed since the last call."""
         sys.stderr.flush()
         data = os.pread(self.reader, os.fstat(self.reader).st_size, 0)
-        os.ftruncate(2, 0)  # descriptor 2 appends, so later writes start at 0
+        os.ftruncate(2, 0)  # output and error append, so later writes start at 0
         return data
 
     def remove(self):
-        try:
-            os.unlink(self.path)
-        except FileNotFoundError:
-            pass
+        """Remove LOG and the directory made for it."""
+        for remove, path in (
+            (os.unlink, self.path),
+            (os.rmdir, os.path.dirname(self.path)),
+        ):
+            try:
+                remove(path)
+            except OSError:
+                pass
 
 
 def forward(data):
@@ -91,14 +98,12 @@ def forward(data):
 
 def main():
     log = Log(sys.argv[1])
-    # The protocol gets a private copy of standard output. Anything else
-    # written there, including by native code, goes to the log.
-    protocol = os.fdopen(os.dup(1), "w", encoding="utf-8")
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    requests = os.fdopen(REQUESTS, "r", encoding="utf-8")
+    protocol = os.fdopen(RESPONSES, "w", encoding="utf-8")
+    # Standard output and error share LOG; one stream keeps them in order.
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
-    sys.stdin.reconfigure(encoding="utf-8")
-    channel = Channel(sys.stdin, protocol)
+    sys.stdout = sys.stderr
+    channel = Channel(requests, protocol)
     try:
         from . import cli, compiler
 
@@ -107,7 +112,7 @@ def main():
         startup = traceback.format_exc()
         cli = None
 
-    while line := sys.stdin.readline():
+    while line := requests.readline():
         message = json.loads(line)
         output = error = None
         if cli is None:

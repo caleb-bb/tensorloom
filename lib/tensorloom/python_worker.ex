@@ -9,10 +9,12 @@ defmodule Tensorloom.PythonWorker do
   another Elixir process.
 
   A request checks out an idle worker for its interpreter, or starts one while
-  fewer than `System.schedulers_online/0` workers exist, or waits. So
-  concurrent compiles run in parallel, and a request that hangs blocks only
-  its own caller. A worker whose Python process exits is replaced on its next
-  request; a worker whose caller dies mid-request is stopped.
+  there are fewer workers than the limit, or waits. The limit is
+  `System.schedulers_online/0` and at least two, so concurrent compiles run in
+  parallel and one request that hangs never blocks every caller. A worker
+  whose Python process exits is replaced on its next request. If a caller dies
+  mid-request, its worker kills the Python process doing the abandoned work
+  and goes back to the pool.
   """
   use GenServer
 
@@ -34,7 +36,7 @@ defmodule Tensorloom.PythonWorker do
       try do
         GenServer.call(worker, {:request, action, payload}, :infinity)
       after
-        GenServer.cast(pool, {:checkin, worker})
+        GenServer.cast(pool, {:checkin, worker, self()})
       end
 
     case reply do
@@ -46,7 +48,8 @@ defmodule Tensorloom.PythonWorker do
   defp server do
     case GenServer.whereis(__MODULE__) do
       nil ->
-        case GenServer.start(__MODULE__, System.schedulers_online(), name: __MODULE__) do
+        # Fewer than two workers would let one hung request block every caller.
+        case GenServer.start(__MODULE__, max(System.schedulers_online(), 2), name: __MODULE__) do
           {:ok, pid} -> pid
           {:error, {:already_started, pid}} -> pid
         end
@@ -56,7 +59,7 @@ defmodule Tensorloom.PythonWorker do
     end
   end
 
-  # workers: worker pid => %{python, root, caller (monitor ref or nil)}
+  # workers: worker pid => %{python, root, caller: nil | {pid, monitor ref}}
   # idle: python => [worker pid]; waiting: queue of {from, python, root}
   @impl true
   def init(limit) do
@@ -75,13 +78,11 @@ defmodule Tensorloom.PythonWorker do
   end
 
   @impl true
-  def handle_cast({:checkin, worker}, state) do
+  def handle_cast({:checkin, worker, caller}, state) do
     case state.workers do
-      %{^worker => %{caller: ref} = info} ->
-        if ref, do: Process.demonitor(ref, [:flush])
-        state = put_in(state.workers[worker], %{info | caller: nil})
-        state = %{state | idle: Map.update(state.idle, info.python, [worker], &[worker | &1])}
-        {:noreply, serve_waiting(state)}
+      %{^worker => %{caller: {^caller, ref}}} ->
+        Process.demonitor(ref, [:flush])
+        {:noreply, serve_waiting(release(state, worker))}
 
       _ ->
         {:noreply, state}
@@ -93,19 +94,17 @@ defmodule Tensorloom.PythonWorker do
     case state.workers do
       %{^pid => info} ->
         # A worker stopped: forget it and use the free slot.
-        if info.caller, do: Process.demonitor(info.caller, [:flush])
+        with {_, caller_ref} <- info.caller, do: Process.demonitor(caller_ref, [:flush])
         {:noreply, serve_waiting(forget(state, pid))}
 
       _ ->
-        # A caller died mid-request. Its worker may still be busy with the
-        # abandoned request, so kill it (and its Python process) rather than
-        # reuse it or wait for it.
-        case Enum.find(state.workers, fn {_, info} -> info.caller == ref end) do
-          {worker, _} -> Process.exit(worker, :kill)
-          nil -> :ok
+        # A caller died. If it held a worker, the worker sees that too and
+        # kills the Python process doing the abandoned work. It goes back to
+        # the pool now; a request sent to it meanwhile waits in its mailbox.
+        case Enum.find(state.workers, fn {_, info} -> info.caller == {pid, ref} end) do
+          {worker, _} -> {:noreply, serve_waiting(release(state, worker))}
+          nil -> {:noreply, state}
         end
-
-        {:noreply, state}
     end
   end
 
@@ -117,7 +116,7 @@ defmodule Tensorloom.PythonWorker do
     case Map.get(state.idle, python, []) do
       [worker | rest] ->
         state = %{state | idle: Map.put(state.idle, python, rest)}
-        {:ok, worker, put_in(state.workers[worker].caller, Process.monitor(caller))}
+        {:ok, worker, put_in(state.workers[worker].caller, {caller, Process.monitor(caller)})}
 
       [] ->
         state =
@@ -126,7 +125,7 @@ defmodule Tensorloom.PythonWorker do
         if map_size(state.workers) < state.limit do
           {:ok, worker} = GenServer.start_link(Instance, {python, root})
           Process.monitor(worker)
-          info = %{python: python, root: root, caller: Process.monitor(caller)}
+          info = %{python: python, root: root, caller: {caller, Process.monitor(caller)}}
           {:ok, worker, put_in(state.workers[worker], info)}
         else
           :full
@@ -143,6 +142,12 @@ defmodule Tensorloom.PythonWorker do
       nil ->
         state
     end
+  end
+
+  defp release(state, worker) do
+    python = state.workers[worker].python
+    state = put_in(state.workers[worker].caller, nil)
+    %{state | idle: Map.update(state.idle, python, [worker], &[worker | &1])}
   end
 
   defp forget(state, worker) do
@@ -184,25 +189,52 @@ defmodule Tensorloom.PythonWorker.Instance do
   # Owns one `python -m tensorloom.worker` process and serves one request at
   # a time. Tensorloom.PythonWorker hands it to one caller at a time.
   #
-  # The process starts through /bin/sh with standard error appended to a log
-  # file and this VM's standard error on descriptor 3 (see
-  # python/tensorloom/worker.py). The worker empties the log after each
-  # request and puts what it printed into failure messages. If the process
-  # dies mid-request, the log holds what it printed, and that is the failure
-  # message, as System.cmd/3 with stderr_to_stdout gave the one-shot command.
+  # The process starts through /bin/sh. Requests reach it on descriptor 3 and
+  # responses leave on 4 (:nouse_stdio), so nothing a wrapper, the interpreter
+  # or an import prints can reach the protocol. Its standard output and error
+  # are appended to a log in a directory only this OS user can enter, its
+  # standard input is /dev/null, and this VM's standard error is kept on
+  # descriptor 5 (see python/tensorloom/worker.py). The process empties the
+  # log after each request and puts what it printed into failure messages. If
+  # it dies mid-request, the log holds what it printed, and that is the
+  # failure message, as System.cmd/3 with stderr_to_stdout gave the one-shot
+  # command.
   use GenServer
 
-  @launch ~S|exec "$0" -m tensorloom.worker "$1" 3>&2 2>>"$1"|
+  @launch ~S|exec "$0" -m tensorloom.worker "$1" 5>&2 1>>"$1" 2>&1 0</dev/null|
 
   @impl true
   def init({python, root}), do: {:ok, %{python: python, root: root, port: nil, log: nil}}
 
   @impl true
-  def handle_call({:request, action, payload}, _from, state) do
-    state = dispatch(state, %{"action" => action, "request" => payload})
+  def handle_call({:request, action, payload}, {caller, _}, state) do
+    if Process.alive?(caller) do
+      ref = Process.monitor(caller)
+
+      try do
+        serve(state, %{"action" => action, "request" => payload}, ref)
+      after
+        Process.demonitor(ref, [:flush])
+      end
+    else
+      # Abandoned before it started: nobody will read the reply.
+      {:reply, {:error, "caller exited"}, state}
+    end
+  end
+
+  @impl true
+  def handle_info({port, {:exit_status, _}}, %{port: port} = state) do
+    discard_log(state.log)
+    {:noreply, closed(state)}
+  end
+
+  def handle_info(_message, state), do: {:noreply, state}
+
+  defp serve(state, request, ref) do
+    state = dispatch(state, request)
 
     try do
-      await(state.port, [])
+      await(state.port, [], ref)
     catch
       kind, reason ->
         stop(state.port)
@@ -216,6 +248,12 @@ defmodule Tensorloom.PythonWorker.Instance do
         stop(state.port)
         {:reply, {:error, printed <> "unexpected python worker output: " <> line}, closed(state)}
 
+      :abandoned ->
+        # The caller died. Stop the work it asked for, at whatever stage.
+        kill(state.port)
+        discard_log(state.log)
+        {:reply, {:error, "caller exited"}, closed(state)}
+
       reply ->
         {:reply, reply, state}
     end
@@ -223,14 +261,6 @@ defmodule Tensorloom.PythonWorker.Instance do
     # Starting the interpreter failed, as System.cmd/3 would have.
     kind, reason -> {:reply, {:raise, kind, reason, __STACKTRACE__}, closed(state)}
   end
-
-  @impl true
-  def handle_info({port, {:exit_status, _}}, %{port: port} = state) do
-    discard_log(state.log)
-    {:noreply, closed(state)}
-  end
-
-  def handle_info(_message, state), do: {:noreply, state}
 
   # Sends the request, starting a Python process if there is no live one. A
   # process that exited between requests may still be in the state: its
@@ -257,19 +287,14 @@ defmodule Tensorloom.PythonWorker.Instance do
   end
 
   defp open(state) do
-    log =
-      Path.join(
-        System.tmp_dir!(),
-        "tensorloom-python-#{System.pid()}-#{System.unique_integer([:positive])}.log"
-      )
-
+    log = Path.join(private_dir(), "output.log")
     File.write!(log, "")
-    File.chmod!(log, 0o600)
 
     port =
       Port.open({:spawn_executable, "/bin/sh"}, [
         :binary,
         :exit_status,
+        :nouse_stdio,
         {:line, 65_536},
         {:cd, state.root},
         {:env, [{~c"PYTHONPATH", String.to_charlist(Path.join(state.root, "python"))}]},
@@ -279,7 +304,30 @@ defmodule Tensorloom.PythonWorker.Instance do
     %{state | port: port, log: log}
   end
 
-  # A Python process that exits normally removes its own log.
+  # A new directory only this OS user can enter. File.mkdir/1 fails on any
+  # existing path, a symlink included, and nobody else can create entries in
+  # the directory, so nothing in it can be redirected or read by others.
+  defp private_dir(attempts \\ 10) do
+    dir =
+      Path.join(
+        System.tmp_dir!(),
+        "tensorloom-python-#{System.pid()}-#{System.unique_integer([:positive])}"
+      )
+
+    case File.mkdir(dir) do
+      :ok ->
+        File.chmod!(dir, 0o700)
+        dir
+
+      {:error, :eexist} when attempts > 1 ->
+        private_dir(attempts - 1)
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "make directory", path: dir
+    end
+  end
+
+  # A Python process that exits normally removes its own log and directory.
   defp closed(state), do: %{state | port: nil, log: nil}
 
   defp read_log(nil), do: ""
@@ -298,12 +346,21 @@ defmodule Tensorloom.PythonWorker.Instance do
   end
 
   defp discard_log(nil), do: :ok
-  defp discard_log(log), do: File.rm(log)
 
-  defp await(port, acc) do
+  defp discard_log(log) do
+    File.rm(log)
+    File.rmdir(Path.dirname(log))
+  end
+
+  defp kill(port) do
+    with {:os_pid, os_pid} <- Port.info(port, :os_pid), do: :os.cmd(~c"kill -KILL #{os_pid}")
+    stop(port)
+  end
+
+  defp await(port, acc, ref) do
     receive do
       {^port, {:data, {:noeol, chunk}}} ->
-        await(port, [acc, chunk])
+        await(port, [acc, chunk], ref)
 
       {^port, {:data, {:eol, chunk}}} ->
         line = IO.iodata_to_binary([acc, chunk])
@@ -311,7 +368,7 @@ defmodule Tensorloom.PythonWorker.Instance do
         case decode(line) do
           %{"call" => call} ->
             send_line(port, %{"reply" => Tensorloom.Bridge.answer(call)})
-            await(port, [])
+            await(port, [], ref)
 
           %{"output" => output} when is_binary(output) ->
             {:ok, output}
@@ -325,6 +382,9 @@ defmodule Tensorloom.PythonWorker.Instance do
 
       {^port, {:exit_status, status}} ->
         {:exited, status}
+
+      {:DOWN, ^ref, :process, _, _} ->
+        :abandoned
     end
   end
 

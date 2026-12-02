@@ -131,8 +131,8 @@ Python APIs invoke the compiled Elixir validator, so run setup first. Each
 side keeps long-lived workers of the other that speak line-delimited JSON. A
 Python process starts an Elixir worker on first use, plus one more for each
 thread that calls while the others are busy. An Elixir VM keeps up to one
-Python worker per scheduler for `compile/2`. `scripts/graph.exs` and
-`python -m tensorloom.cli` keep the one-shot form.
+Python worker per scheduler, and at least two, for `compile/2`.
+`scripts/graph.exs` and `python -m tensorloom.cli` keep the one-shot form.
 
 ```python
 import torch
