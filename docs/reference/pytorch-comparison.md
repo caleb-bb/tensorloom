@@ -35,10 +35,11 @@ See ref:DEC-compiler and ref:DEC-library.
 [PyTorch numerical accuracy](https://docs.pytorch.org/docs/2.14/notes/numerical_accuracy.html)
 explains why floating computations cannot be compared by mathematical
 associativity. Structural shape models use integers. Numerical tests compare
-Float32 at rtol 2e-5 / atol 2e-6 and Float64 at rtol 1e-9 / atol 1e-10,
-with equal NaNs and matching infinity sign. Checked LawSpec definitions own
-these comparisons; integer and boolean entries compare exactly. These are conformance tolerances,
-not proofs of universal error bounds.
+each value with the PyTorch reference under one checked table, `toleranceTable`
+in `laws/tolerance.lawspec`, keyed by dtype, engine and level
+(ref:DEC-tolerance-policy). NaN matches only NaN and each infinity only itself.
+Integer and boolean entries compare exactly, and a key with no row admits
+nothing. These are conformance tolerances, not proofs of universal error bounds.
 
 Inspect `priv/operations.json` for exact supported operator names and
 `python/tensorloom/capture.py` for accepted signatures. Shape inference
