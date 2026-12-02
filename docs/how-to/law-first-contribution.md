@@ -85,7 +85,9 @@ constructors name now; native functions can wait for step 3.
 The manifests find law files differently. `lawspec.edn` lists its law files by
 name under `:sources`, so a new Elixir law file must be added there or it is
 not checked. `python/lawspec.edn` takes the whole `laws` directory, so a new
-file under `python/laws/` is picked up as it is.
+file under `python/laws/` is picked up as it is. It also lists
+`../laws/tolerance.lawspec`, the tolerance unit both components compile; a new
+file shared by both components must be added to both manifests.
 
 ## 2. Generate
 
@@ -302,6 +304,45 @@ Do not inject the defect any other way:
 The limit of this pattern: it can corrupt only what crosses a public API call.
 A defect inside a single call, such as a wrong step in the middle of `expand`,
 is modelled by corrupting that call's result in the same way.
+
+### Laws with no native code
+
+Some laws call no adapter: every function they check is LawSpec code, such as
+the comparator in `laws/tolerance.lawspec` (ref:DEC-tolerance-policy). There is
+no seam to patch and nothing to bind, so the defect is written in LawSpec, next
+to the law, in step 1. TL-52 introduced this pattern:
+
+- **Declare the defects** as one sum type, `ComparatorDefect` in TL-52. This
+  is the one departure from the rules above: the laws of one unit can share a
+  sum type when they check the same functions, because one defect can break
+  several of them. Each law must still be broken by at least one defect.
+- **Write each defect as a defective copy of a function**, such as
+  `defectiveTable` or `defectiveWithin`. Build it from the real functions, so
+  that whatever the defect does not touch behaves exactly as before. The real
+  functions carry no switch.
+- **Select with a `Maybe`.** Selector functions such as `closeUnder` take a
+  `Maybe ComparatorDefect`: `Absent` calls the real function, `closeSample`,
+  and `Present` calls the defective copy. Only the mutation laws call the
+  selectors.
+- **Write the witnesses once**, as one function from that `Maybe` to `Bool`,
+  `witnessesHold`: the conjunction of each targeted law's relation at one
+  witness in its domain, evaluated through the selectors.
+- **State two laws.** `witnessesHold Absent must be true`, so every witness
+  passes without a defect. Then, over the defect type, a named helper,
+  `defectBreaksAWitness defect`, defined as
+  `not (witnessesHold (Present defect))`, that `must be true`.
+
+Do not write the second law as `witnessesHold (Present defect) must be false`.
+LawSpec reads a quantified requirement on a constructor pattern as a partial
+specification of `witnessesHold` and refutes it with "not covered:
+variant = Absent". The helper is applied to the bare quantified variable, which
+covers its whole domain.
+
+The definition check evaluates both laws over the finite defect type, so a
+defect that breaks no witness fails `lawspec check`. It does not show that each
+defect breaks the witness meant for it. Check that once, for example with a
+scratch law comparing each variant's list of witness results with the list you
+expect, and do not commit the scratch law.
 
 ## 6. Run the gates
 
