@@ -2,6 +2,8 @@
 -- ref:DEC-law-owned-conformance
 unit tensorloom_contracts.conformance
 
+import tensorloom.tolerance as tolerance
+
 type Lowering is one of
   | Native
   | Expanded
@@ -95,13 +97,6 @@ type AxisChoice is one of
   | EmptyAxes
 end type
 
-type Sample is one of
-  | Finite of type Rational
-  | NotANumber
-  | PositiveInfinity
-  | NegativeInfinity
-end type
-
 type KernelCase is a record{
   kernel of type Kernel
   precision of type Precision
@@ -159,7 +154,7 @@ type TensorObservation is a record{
   path of type Text
   shape of type List Whole
   dtype of type Text
-  samples of type List Sample
+  samples of type List tolerance.Sample
 }
 end type
 
@@ -200,87 +195,113 @@ mutationReference of type Mutation -> Observation
 inferShape of type ShapeCase -> Observation
 referenceShape of type ShapeCase -> Observation
 
-function absolute (x of type Rational) -> Rational is if x < 0 then -x else x end if end function
+mapping loweringEngine of type Lowering -> tolerance.Engine is
+  row Native, tolerance.PyTorchNative
+  row Expanded, tolerance.PyTorchExpanded
+end mapping
 
-function closeSample (actual of type Sample) (expected of type Sample) (relative of type Rational) (absoluteError of type Rational) -> Bool is
-  first matching case of actual:
-    when Finite a then first matching case of expected:
-      when Finite b then absolute (a-b) <= absoluteError + relative * absolute b
-      when _ then false
-    end case
-    when NotANumber then expected = NotANumber
-    when PositiveInfinity then expected = PositiveInfinity
-    when NegativeInfinity then expected = NegativeInfinity
+function wholeModel (lowering of type Lowering) -> tolerance.Comparison is
+  tolerance.Comparison record{engine = loweringEngine lowering, level = tolerance.WholeModel}
+end function
+
+-- Cases without a lowering run on the expanded lowering (law_native.run_case).
+function comparisonFor (case of type ConformanceCase) -> tolerance.Comparison is
+  first matching case of case:
+    when ModuleExecution c then wholeModel c.lowering
+    when SharedExecution c then wholeModel c.lowering
+    when BatchState l then wholeModel l
+    when CellExecution c then wholeModel c.lowering
+    when EmbeddingExecution l then wholeModel l
+    when AttentionExecution c then wholeModel c.lowering
+    when DropoutExecution l then wholeModel l
+    when SoftmaxBoundaries l then wholeModel l
+    when ControlExecution l then wholeModel l
+    when CollapseExecution l then wholeModel l
+    when SavedExport l then wholeModel l
+    when CapturedExport l then wholeModel l
+    when RejectedExecution r then wholeModel Expanded
+    when SequenceExecution c then wholeModel c.lowering
+    when ExpandedExecution c then wholeModel c.lowering
+    when SavedConditional l then wholeModel l
+    when SavedRecurrence l then wholeModel l
+    when CapturedConditional l then wholeModel l
+    when ImportedExecution c then wholeModel c.lowering
+    when NamedAxes then wholeModel Expanded
+    when FrozenState then wholeModel Expanded
   end case
 end function
 
-function samplesAtMatch (actual of type List Sample) (expected of type List Sample) (relative of type Rational) (absoluteError of type Rational) (index of type Integer) -> Bool is
-  first matching case of prelude.at index actual:
-    when Absent then false
-    when Present a then first matching case of prelude.at index expected:
-      when Absent then false
-      when Present b then closeSample a b relative absoluteError
-    end case
+-- Every mutation runs on the expanded lowering (law_native.mutation_case).
+function mutationComparison (defect of type Mutation) -> tolerance.Comparison is
+  first matching case of defect:
+    when ReverseMask then wholeModel Expanded
+    when DuplicateParameter then wholeModel Expanded
+    when BiasedVariance then wholeModel Expanded
+    when ExecuteBothBranches then wholeModel Expanded
   end case
 end function
 
-function samplesAtDiffer (actual of type List Sample) (expected of type List Sample) (relative of type Rational) (absoluteError of type Rational) (index of type Integer) -> Bool is
-  not (samplesAtMatch actual expected relative absoluteError index)
+function coveredComparison (comparison of type tolerance.Comparison) -> Bool is
+  tolerance.hasRow (tolerance.keyFor tolerance.DtypeFloat32 comparison) and
+  tolerance.hasRow (tolerance.keyFor tolerance.DtypeFloat64 comparison) and
+  tolerance.hasRow (tolerance.keyFor tolerance.DtypeInt64 comparison) and
+  tolerance.hasRow (tolerance.keyFor tolerance.DtypeBool comparison)
 end function
 
-function closeSamples (actual of type List Sample) (expected of type List Sample) (relative of type Rational) (absoluteError of type Rational) -> Bool is
-  prelude.length actual = prelude.length expected and
-  not (prelude.any (samplesAtDiffer actual expected relative absoluteError) (prelude.range 0 (prelude.length actual)))
-end function
-
-function closeTensor (actual of type TensorObservation) (expected of type TensorObservation) -> Bool is
+-- The second argument is the reference.
+function closeTensor (comparison of type tolerance.Comparison) (actual of type TensorObservation) (expected of type TensorObservation) -> Bool is
   first matching case of actual:
     when TensorObservation record{path=ap,shape=ash,dtype=ad,samples=av} then
       first matching case of expected:
         when TensorObservation record{path=bp,shape=bsh,dtype=bd,samples=bv} then
           ap = bp and ash = bsh and ad = bd and
-          closeSamples av bv (if ad = "float32" then rational(2,100000) else if ad = "float64" then rational(1,1000000000) else 0 end if end if)
-            (if ad = "float32" then rational(2,1000000) else if ad = "float64" then rational(1,10000000000) else 0 end if end if)
+          tolerance.closeSamplesOf bd comparison av bv
       end case
   end case
 end function
 
-function tensorsAtMatch (actual of type List TensorObservation) (expected of type List TensorObservation) (index of type Integer) -> Bool is
+function tensorsAtMatch (comparison of type tolerance.Comparison) (actual of type List TensorObservation) (expected of type List TensorObservation) (index of type Integer) -> Bool is
   first matching case of prelude.at index actual:
     when Absent then false
     when Present a then first matching case of prelude.at index expected:
       when Absent then false
-      when Present b then closeTensor a b
+      when Present b then closeTensor comparison a b
     end case
   end case
 end function
 
-function tensorsAtDiffer (actual of type List TensorObservation) (expected of type List TensorObservation) (index of type Integer) -> Bool is
-  not (tensorsAtMatch actual expected index)
+function tensorsAtDiffer (comparison of type tolerance.Comparison) (actual of type List TensorObservation) (expected of type List TensorObservation) (index of type Integer) -> Bool is
+  not (tensorsAtMatch comparison actual expected index)
 end function
 
-function closeTensors (actual of type List TensorObservation) (expected of type List TensorObservation) -> Bool is
+function closeTensors (comparison of type tolerance.Comparison) (actual of type List TensorObservation) (expected of type List TensorObservation) -> Bool is
   prelude.length actual = prelude.length expected and
-  not (prelude.any (tensorsAtDiffer actual expected) (prelude.range 0 (prelude.length actual)))
+  not (prelude.any (tensorsAtDiffer comparison actual expected) (prelude.range 0 (prelude.length actual)))
 end function
 
-function equivalent (actual of type Observation) (expected of type Observation) -> Bool is
+function equivalent (comparison of type tolerance.Comparison) (actual of type Observation) (expected of type Observation) -> Bool is
   first matching case of actual:
     when Observation record{tensors=a,facts=af} then first matching case of expected:
-      when Observation record{tensors=b,facts=bf} then af = bf and closeTensors a b
+      when Observation record{tensors=b,facts=bf} then af = bf and closeTensors comparison a b
     end case
   end case
 end function
 
 law "|compiled execution preserves outputs gradients state identity and diagnostics| is
   definition: for all (case of type ConformanceCase) =>
-    equivalent (observe case) (reference case) must be true
+    equivalent (comparisonFor case) (observe case) (reference case) must be true
   end for all end definition
 end law
 
 law "|deliberate compiler defects violate observable conformance| is
   definition: for all (defect of type Mutation) =>
-    equivalent (mutated defect) (mutationReference defect) must be false
+    equivalent (mutationComparison defect) (mutated defect) (mutationReference defect) must be false
+  end for all end definition
+end law
+
+law "|every case and defect is judged under rows that exist| is
+  definition: for all (case of type ConformanceCase) (defect of type Mutation) =>
+    (coveredComparison (comparisonFor case) and coveredComparison (mutationComparison defect)) must be true
   end for all end definition
 end law
 
@@ -455,13 +476,4 @@ law "|shape inference agrees with independent PyTorch geometry and dtype| is
   end table
 end law
 
-law "|comparison distinguishes nonfinite values and rejects missing tensor values| is
-  definition:
-    closeSample NotANumber NotANumber 0 0 and
-    not (closeSample PositiveInfinity NegativeInfinity 0 0) and
-    not (closeSamples [] [Finite 1] 0 0) and
-    not (closeSamples [Finite 1] [] 0 0) and
-    closeSample (Finite 1) (Finite 1) 0 0
-  end definition
-end law
 end unit

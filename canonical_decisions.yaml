@@ -137,5 +137,16 @@
       "user-plan",
       "lawspec-release"
     ]
+  },
+  "DEC-tolerance-policy": {
+    "status": "decided",
+    "question": "How is numerical agreement judged?",
+    "answer": "One checked table, toleranceTable in laws/tolerance.lawspec, keyed by dtype, engine and level (SingleOp or WholeModel), gives rtol and atol. No tolerance value appears anywhere else. A sample is close when |actual - reference| <= atol + rtol * |reference|. The reference is always the second argument, and the relation is not symmetric. A key with no row admits nothing. Engines today are PyTorch native and PyTorch expanded; each Nx lowering on each Nx backend is added, with its rows, when it exists. NaN matches only NaN, each infinity matches only itself, and a finite value never matches a nonfinite one. -0.0 is close to +0.0: samples are exact rationals and both zeros are 0. Values compared across runtimes travel as LawSpec Rationals, never as decimal text. Every current conformance case is judged at WholeModel; SingleOp rows arrive with TL-29 and TL-54. Integer and boolean rows are exact. Affects laws/tolerance.lawspec and python/laws/conformance.lawspec.",
+    "opened": "0.2.0",
+    "decided": "0.2.0",
+    "refs": [
+      "user-plan",
+      "pytorch-accuracy"
+    ]
   }
 }
