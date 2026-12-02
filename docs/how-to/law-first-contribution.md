@@ -20,8 +20,9 @@ disagree, stop and flag it.
 
 ## The order
 
-1. Write or extend the law and its bounded domain. For a new law, also write
-   the law-file part of its mutation, which step 5 describes.
+1. Write or extend the law and its bounded domain, and register what it
+   declares. For a new law, also write the law-file part of its mutation,
+   which step 5 describes.
 2. Run `npm run generate`.
 3. Write the adapter.
 4. Implement.
@@ -57,7 +58,8 @@ definition, as the shape laws do.
 
 For a new law, write the law-file part of its mutation now: the defect
 constructors and, on the Elixir side, the relation, the witnesses and the two
-laws that step 5 describes.
+laws that step 5 describes. Register its types, constructors and declarations
+in the same step, as the next section says.
 
 Copy LawSpec syntax and `prelude.` names from an existing `.lawspec` file,
 never from memory.
@@ -72,7 +74,11 @@ Each function and data type the law declares is bound to authored code under
 | Elixir frontend | `lawspec.edn` | `lib/tensorloom/law_adapters.ex` |
 | Python backend | `python/lawspec.edn` | `python/tensorloom/law_native.py`, types in `law_domain.py`, generators in `law_generators.py` |
 
-A new declaration or type needs a binding there.
+A new declaration or type needs a binding there, added in this step. Without
+one, `npm run generate` refuses a new Elixir declaration, and `lawspec check`
+refuses a new Python constructor. A binding to native code that is not written
+yet is accepted, so define only the empty structs or classes that new
+constructors name now; native functions can wait for step 3.
 
 The manifests find law files differently. `lawspec.edn` lists its law files by
 name under `:sources`, so a new Elixir law file must be added there or it is
@@ -116,9 +122,11 @@ mutation is a named, deliberate defect in the code path the law exercises. The
 law's own comparison must reject it on a stated input, its *witness*. That shows
 the law can tell the defect from correct behaviour.
 
-A mutation has a part in the law file and a native part. The law-file part is
-written in step 1, with the law, so it is reviewed with it. The native part
-comes after the implementation.
+A mutation has a law-file part and a native part. The law-file part is written
+in step 1, with its bindings and the empty structs or classes its constructors
+name, so it is reviewed with the law and `npm run generate` accepts it. The
+native part comes after the implementation: the mutant code, the injection
+and, on the Python side, the witness.
 
 These rules hold on both sides:
 
@@ -174,11 +182,21 @@ The defect is injected in one of two ways:
   for `DuplicateParameter`, and `control_case()` for `ExecuteBothBranches`.
   `mutated` itself never sees the source.
 
-To add a Python mutation, add a constructor to `Mutation` in step 1, with the
-law. Then define it in `law_domain.py`, bind it in `python/lawspec.edn` and
-give it a witness in `mutation_case`. Inject it in one of the two ways above: a
-kernel patch goes in `mutated`; a source rewrite goes in the code that builds
-the witness's module, such as `compiled()` or `control_case()`.
+`Mutation` and its law target the conformance law only. To add a mutation of
+that law: in step 1, with the law, add a constructor to `Mutation`, define it
+in `law_domain.py` and bind it in `python/lawspec.edn`. After the
+implementation, give it a witness in `mutation_case` and inject it in one of
+the two ways above: a kernel patch goes in `mutated`; a source rewrite goes in
+the code that builds the witness's module, such as `compiled()` or
+`control_case()`. The existing law's title, "deliberate compiler defects
+violate observable conformance", predates the titling rule above and is not
+changed here.
+
+A mutation of any other Python law, such as the shape law, gets its own
+law-file part, as on the Elixir side below: the law's relation as a named
+`Bool` function, its own sum type, a mutant declaration, a witness function
+and the two laws. Inject its defect in one of the two ways above. This has not
+been executed yet; if it does not fit, stop and ask.
 
 ### Elixir: the pattern to use
 
@@ -190,8 +208,8 @@ The BEAM has no equivalent of `patch.object` without a new dependency, and
 adding one needs approval. So the defect is injected in the adapter, at the
 public API boundary. Do this once for each targeted law.
 
-In the targeted law's file, as part of step 1 (keeping all of it in that file
-means `:sources` does not change):
+In the targeted law's file and `lawspec.edn`, as part of step 1 (keeping the
+law-file part in the targeted law's file means `:sources` does not change):
 
 - **Name the relation.** Write the targeted law's comparison as a LawSpec
   function returning `Bool`, from the law's input and the adapter's result.
@@ -210,17 +228,18 @@ means `:sources` does not change):
   defect. The second applies it to the witness and the mutant's result on the
   same witness, and that `must be false`: the law rejects the defect. The
   conformance law and its mutation law state `equivalent` the same two ways.
-
-In `lib/tensorloom/law_adapters.ex` and `lawspec.edn`, with the adapter:
-
 - **Bind** the type, each constructor and the mutant function under
-  `:native-bindings` in `lawspec.edn`. The relation and the witness function
-  are LawSpec code and need no binding. The constructors are unit
-  constructors (`:style "unit"`), each an empty struct defined in
-  `lib/tensorloom/law_adapters.ex` beside `Tensorloom.MatrixShape`. The
-  pinned LawSpec package's own example,
+  `:native-bindings` in `lawspec.edn`, in this step: without the binding for
+  the mutant function, `npm run generate` refuses it. The relation and the
+  witness function are LawSpec code and need no binding. The constructors are
+  unit constructors (`:style "unit"`), each an empty struct; define the
+  structs now, in `lib/tensorloom/law_adapters.ex` beside
+  `Tensorloom.MatrixShape`. The pinned LawSpec package's own example,
   `node_modules/lawspec/examples/native-payments/elixir`, binds unit
   constructors this way (ref:lawspec-native-bindings).
+
+In `lib/tensorloom/law_adapters.ex`, with the adapter:
+
 - **Share the pipeline.** Put the targeted adapter's sequence of public API
   calls in one private function, with one function argument for each call a
   defect may replace. Each call site gets its own argument, even when two of
@@ -248,6 +267,15 @@ state reference" mutant replaces only the first. Its wrapper points one use of
 a shared parameter at a new parameter holding a copy of its data. The graph
 stays valid, but two parameters now exist where the notation allows one
 (ref:DEC-state).
+
+That graph still infers the same result type and is still stable under a
+second expansion, so a relation that checks only those two things does not
+reject the mutation. The rewrite law's relation must also compare parameter
+identity, which ref:DEC-rewrites already requires. Both witnesses also need
+things that TL-05's issue does not list for its graph description, which names
+ops, arity, tuples and regions: shared parameters here, and metadata for the
+codec mutation. A witness must lie in its law's domain, so raise this with the
+maintainer before TL-05 starts.
 
 Do not inject the defect any other way:
 
