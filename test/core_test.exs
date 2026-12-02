@@ -441,28 +441,38 @@ defmodule Tensorloom.PythonWorkerTest do
     refute source =~ "printed before the failure"
   end
 
-  test "a worker that dies mid-request reports what it printed" do
-    python = interpreter("export PYTHONFAULTHANDLER=1")
-    assert {:ok, _} = P.compile(relu(), lowering: :native, python: python)
+  test "a worker that dies mid-request reports what it printed, as the one-shot command did" do
+    # Every request prints, then ends the process. The crash comes from inside
+    # Python on purpose: a signal from outside is process-directed, and with
+    # torch's threads it can be handled on another thread while the main
+    # thread finishes the request.
+    dir = Path.join(System.tmp_dir!(), "tensorloom-site-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
 
-    %{idle: %{^python => [worker | _]}} = :sys.get_state(Tensorloom.PythonWorker)
-    {:os_pid, os_pid} = Port.info(:sys.get_state(worker).port, :os_pid)
-    signal = fn name -> {_, 0} = System.cmd("kill", ["-" <> name, Integer.to_string(os_pid)]) end
+    # Patched before tensorloom.cli imports it, in the worker and in
+    # `python -m tensorloom.cli` alike.
+    File.write!(Path.join(dir, "sitecustomize.py"), """
+    import os
+    import sys
+    import tensorloom.compiler
 
-    # Stop Python, send it a request, and have it crash as soon as it runs.
-    signal.("STOP")
-    task = Task.async(fn -> P.compile(relu(), lowering: :native, python: python) end)
 
-    wait_until(fn ->
-      Process.info(worker, :current_function) ==
-        {:current_function, {Tensorloom.PythonWorker.Instance, :await, 2}}
-    end)
+    def compile_source(*args):
+        print("printed by the dying worker", file=sys.stderr, flush=True)
+        os._exit(3)
 
-    signal.("SEGV")
-    signal.("CONT")
 
-    assert {:error, [%{code: "backend-error", message: message}]} = Task.await(task, 60_000)
-    assert message =~ "Fatal Python error: Segmentation fault"
+    tensorloom.compiler.compile_source = compile_source
+    """)
+
+    python = interpreter(~s|export PYTHONPATH="#{dir}:$PYTHONPATH"|)
+    payload = %{"graph" => relu(), "lowering" => "native", "profile" => "eager"}
+    {printed, 3} = one_shot("compile", payload, python)
+    assert printed =~ "printed by the dying worker"
+
+    assert P.compile(relu(), lowering: :native, python: python) ==
+             {:error, [%{op: "compile", code: "backend-error", message: printed}]}
   end
 
   test "requests reuse one Python process, which is replaced if it exits" do
