@@ -331,3 +331,300 @@ defmodule Tensorloom.BufferRewriteTest do
     end
   end
 end
+
+defmodule Tensorloom.PythonWorkerTest do
+  # One shared worker pool: these tests observe its processes.
+  use ExUnit.Case, async: false
+  alias Tensorloom, as: P
+
+  @root Path.expand("..", __DIR__)
+  @python Path.join(@root, ".venv/bin/python")
+
+  # The one-shot command's own graph actions run in the dev build (see
+  # python/tensorloom/compiler.py), while this VM runs the test build. Build
+  # dev from the same sources first, so the comparisons below hold even when
+  # only `mix test` was run.
+  setup_all do
+    {output, status} =
+      System.cmd("mix", ["compile"], cd: @root, env: [{"MIX_ENV", "dev"}], stderr_to_stdout: true)
+
+    assert status == 0, "MIX_ENV=dev mix compile failed:\n" <> output
+    :ok
+  end
+
+  defp relu,
+    do: P.graph([P.input("x", P.tensor([2]))], [P.op("y", "relu", [P.ref("x")])], P.ref("y"))
+
+  # The idle worker the next request for @python will get (idle workers are
+  # reused most recent first).
+  defp next_worker do
+    %{idle: %{@python => [worker | _]}} = :sys.get_state(Tensorloom.PythonWorker)
+    worker
+  end
+
+  defp worker_port, do: :sys.get_state(next_worker()).port
+
+  # The removed per-call bridge: one `python -m tensorloom.cli` process, with
+  # standard error merged into its output.
+  defp one_shot(action, payload, python \\ @python) do
+    path =
+      Path.join(System.tmp_dir!(), "tensorloom-test-#{System.unique_integer([:positive])}.json")
+
+    File.write!(path, Tensorloom.JSON.encode(payload))
+
+    try do
+      System.cmd(python, ["-m", "tensorloom.cli", action, path],
+        cd: @root,
+        env: [{"PYTHONPATH", Path.join(@root, "python")}],
+        stderr_to_stdout: true
+      )
+    after
+      File.rm(path)
+    end
+  end
+
+  # An interpreter that runs @python after `prelude`, a line of shell.
+  defp interpreter(prelude) do
+    dir = Path.join(System.tmp_dir!(), "tensorloom-python-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    path = Path.join(dir, "python")
+    File.write!(path, "#!/bin/sh\n#{prelude}\nexec '#{@python}' \"$@\"\n")
+    File.chmod!(path, 0o755)
+    path
+  end
+
+  defp failing_export do
+    %{
+      "graph" => relu(),
+      "lowering" => "native",
+      "profile" => "export",
+      "examples" => [[true, "a"]],
+      "path" => Path.join(System.tmp_dir!(), "tensorloom-unused.pt2"),
+      "dynamic_dims" => %{}
+    }
+  end
+
+  defp export(request, opts) do
+    P.compile(
+      request["graph"],
+      [
+        lowering: :native,
+        profile: :export,
+        example_inputs: request["examples"],
+        path: request["path"]
+      ] ++ opts
+    )
+  end
+
+  test "the worker returns what the one-shot command prints" do
+    payload = %{"graph" => relu(), "lowering" => "native", "profile" => "eager"}
+    {source, 0} = one_shot("compile", payload)
+    assert P.compile(relu(), lowering: :native) == {:ok, source}
+
+    {message, 2} = one_shot("export", failing_export())
+
+    assert export(failing_export(), []) ==
+             {:error, [%{op: "compile", code: "backend-error", message: message}]}
+  end
+
+  test "a failure message starts with what Python printed, as the one-shot command's does" do
+    python = interpreter("echo 'printed before the failure' >&2")
+    {message, 2} = one_shot("export", failing_export(), python)
+    assert message =~ "printed before the failure"
+
+    assert export(failing_export(), python: python) ==
+             {:error, [%{op: "compile", code: "backend-error", message: message}]}
+
+    # Output from a successful request is not mixed into the result.
+    assert {:ok, source} = P.compile(relu(), lowering: :native, python: python)
+    refute source =~ "printed before the failure"
+  end
+
+  test "a worker that dies mid-request reports what it printed, as the one-shot command did" do
+    # Every request prints, then ends the process. The crash comes from inside
+    # Python on purpose: a signal from outside is process-directed, and with
+    # torch's threads it can be handled on another thread while the main
+    # thread finishes the request.
+    dir = Path.join(System.tmp_dir!(), "tensorloom-site-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    # Patched before tensorloom.cli imports it, in the worker and in
+    # `python -m tensorloom.cli` alike.
+    File.write!(Path.join(dir, "sitecustomize.py"), """
+    import os
+    import sys
+    import tensorloom.compiler
+
+
+    def compile_source(*args):
+        print("printed by the dying worker", file=sys.stderr, flush=True)
+        os._exit(3)
+
+
+    tensorloom.compiler.compile_source = compile_source
+    """)
+
+    python = interpreter(~s|export PYTHONPATH="#{dir}:$PYTHONPATH"|)
+    payload = %{"graph" => relu(), "lowering" => "native", "profile" => "eager"}
+    {printed, 3} = one_shot("compile", payload, python)
+    assert printed =~ "printed by the dying worker"
+
+    assert P.compile(relu(), lowering: :native, python: python) ==
+             {:error, [%{op: "compile", code: "backend-error", message: printed}]}
+  end
+
+  test "requests reuse one Python process, which is replaced if it exits" do
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    port = worker_port()
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    assert {:ok, ^source} = P.compile(relu(), lowering: :native)
+    assert worker_port() == port
+
+    {_, 0} = System.cmd("kill", [Integer.to_string(os_pid)])
+    wait_until(fn -> Port.info(port) == nil end)
+
+    assert {:ok, ^source} = P.compile(relu(), lowering: :native)
+    refute worker_port() == port
+  end
+
+  test "a request queued before the worker's exit is noticed gets a fresh worker" do
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    worker = next_worker()
+    port = worker_port()
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+
+    # Queue a request, then let the Python process die, so its exit_status
+    # message arrives behind the request.
+    :sys.suspend(worker)
+    task = Task.async(fn -> P.compile(relu(), lowering: :native) end)
+    wait_until(fn -> elem(Process.info(worker, :message_queue_len), 1) >= 1 end)
+    {_, 0} = System.cmd("kill", ["-9", Integer.to_string(os_pid)])
+    wait_until(fn -> Port.info(port) == nil end)
+    :sys.resume(worker)
+
+    assert Task.await(task, 60_000) == {:ok, source}
+  end
+
+  test "a bare interpreter name is looked up on PATH, as System.cmd/3 did" do
+    path = System.get_env("PATH")
+    System.put_env("PATH", Path.dirname(@python) <> ":" <> path)
+
+    try do
+      assert {:ok, _} = P.compile(relu(), lowering: :native, python: "python")
+    after
+      System.put_env("PATH", path)
+    end
+  end
+
+  test "a stuck request blocks only its own caller" do
+    # The pool always has room for at least two workers.
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    stuck = next_worker()
+
+    :sys.suspend(stuck)
+    blocked = Task.async(fn -> P.compile(relu(), lowering: :native) end)
+    wait_until(fn -> elem(Process.info(stuck, :message_queue_len), 1) >= 1 end)
+
+    # The stuck worker is checked out, so this request gets another one.
+    assert P.compile(relu(), lowering: :native) == {:ok, source}
+
+    :sys.resume(stuck)
+    assert Task.await(blocked, 60_000) == {:ok, source}
+  end
+
+  test "a request abandoned before it starts leaves the worker's Python process alone" do
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    worker = next_worker()
+    port = worker_port()
+
+    :sys.suspend(worker)
+    caller = spawn(fn -> P.compile(relu(), lowering: :native) end)
+    wait_until(fn -> elem(Process.info(worker, :message_queue_len), 1) >= 1 end)
+    Process.exit(caller, :kill)
+    :sys.resume(worker)
+
+    # The worker drops the request without sending it, and is reused.
+    assert :sys.get_state(worker).port == port
+    assert P.compile(relu(), lowering: :native) == {:ok, source}
+    assert worker_port() == port
+  end
+
+  test "a request abandoned mid-work stops its Python process, and the worker is reused" do
+    dir = site_dir()
+    busy = Path.join(dir, "busy")
+
+    # compile_source records the process ID and log, then works for ten minutes.
+    File.write!(Path.join(dir, "sitecustomize.py"), """
+    import os
+    import sys
+    import time
+    import tensorloom.compiler
+
+
+    def compile_source(*args):
+        with open(#{inspect(busy)}, "w") as f:
+            f.write(f"{os.getpid()} {sys.argv[1]}")
+        time.sleep(600)
+
+
+    tensorloom.compiler.compile_source = compile_source
+    """)
+
+    python = interpreter(~s|export PYTHONPATH="#{dir}:$PYTHONPATH"|)
+    caller = spawn(fn -> P.compile(relu(), lowering: :native, python: python) end)
+    wait_until(fn -> File.read(busy) |> elem(1) |> to_string() =~ " " end, 2_000)
+    [os_pid, log] = busy |> File.read!() |> String.split(" ", parts: 2)
+    assert os_alive?(os_pid)
+
+    %{workers: workers} = :sys.get_state(Tensorloom.PythonWorker)
+    {worker, _} = Enum.find(workers, fn {_, info} -> info.python == python end)
+    Process.exit(caller, :kill)
+
+    # The worker kills the Python process, cleans up and is idle again.
+    assert %{port: nil, log: nil} = :sys.get_state(worker)
+    wait_until(fn -> not os_alive?(os_pid) end)
+    refute File.exists?(Path.dirname(log))
+    assert worker in Map.get(:sys.get_state(Tensorloom.PythonWorker).idle, python, [])
+    assert Process.alive?(worker)
+  end
+
+  test "output on standard output never reaches the protocol" do
+    # A fresh worker's first request carries what the process printed while
+    # starting, as each one-shot command did.
+    python = interpreter("echo 'printed on standard output by a wrapper'")
+    {message, 2} = one_shot("export", failing_export(), python)
+    assert message =~ "printed on standard output by a wrapper"
+
+    assert export(failing_export(), python: python) ==
+             {:error, [%{op: "compile", code: "backend-error", message: message}]}
+
+    assert {:ok, source} = P.compile(relu(), lowering: :native, python: python)
+    refute source =~ "printed on standard output"
+  end
+
+  test "a Python worker's log is in a new directory only this OS user can enter" do
+    assert {:ok, _} = P.compile(relu(), lowering: :native)
+    log = :sys.get_state(next_worker()).log
+    assert %File.Stat{type: :directory, mode: mode} = File.stat!(Path.dirname(log))
+    assert Bitwise.band(mode, 0o777) == 0o700
+  end
+
+  defp site_dir do
+    dir = Path.join(System.tmp_dir!(), "tensorloom-site-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    dir
+  end
+
+  defp os_alive?(os_pid),
+    do: match?({_, 0}, System.cmd("kill", ["-0", os_pid], stderr_to_stdout: true))
+
+  defp wait_until(ready, tries \\ 200) when tries > 0 do
+    unless ready.() do
+      Process.sleep(25)
+      wait_until(ready, tries - 1)
+    end
+  end
+end

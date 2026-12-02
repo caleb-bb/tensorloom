@@ -42,25 +42,11 @@ defmodule Tensorloom.Compiler do
           }),
         else: payload
 
-    request = IO.iodata_to_binary(Tensorloom.JSON.encode(payload))
+    action = if profile == "export", do: "export", else: "compile"
 
-    path =
-      Path.join(System.tmp_dir!(), "tensorloom-#{System.unique_integer([:positive])}.json")
-
-    try do
-      File.write!(path, request)
-      action = if profile == "export", do: "export", else: "compile"
-
-      case System.cmd(python, ["-m", "tensorloom.cli", action, path],
-             cd: root,
-             env: [{"PYTHONPATH", Path.join(root, "python")}],
-             stderr_to_stdout: true
-           ) do
-        {out, 0} -> {:ok, if(profile == "export", do: Tensorloom.JSON.decode(out), else: out)}
-        {out, _} -> {:error, [%{op: "compile", code: "backend-error", message: out}]}
-      end
-    after
-      File.rm(path)
+    case Tensorloom.PythonWorker.request(python, root, action, payload) do
+      {:ok, out} -> {:ok, if(profile == "export", do: Tensorloom.JSON.decode(out), else: out)}
+      {:error, out} -> {:error, [%{op: "compile", code: "backend-error", message: out}]}
     end
   end
 end
