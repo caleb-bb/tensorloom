@@ -333,7 +333,7 @@ defmodule Tensorloom.BufferRewriteTest do
 end
 
 defmodule Tensorloom.PythonWorkerTest do
-  # One shared worker process: these tests observe its OS process.
+  # One shared worker pool: these tests observe its processes.
   use ExUnit.Case, async: false
   alias Tensorloom, as: P
 
@@ -343,9 +343,14 @@ defmodule Tensorloom.PythonWorkerTest do
   defp relu,
     do: P.graph([P.input("x", P.tensor([2]))], [P.op("y", "relu", [P.ref("x")])], P.ref("y"))
 
-  defp worker_port do
-    Tensorloom.PythonWorker |> :sys.get_state() |> Map.fetch!(@python)
+  # The idle worker the next request for @python will get (idle workers are
+  # reused most recent first).
+  defp next_worker do
+    %{idle: %{@python => [worker | _]}} = :sys.get_state(Tensorloom.PythonWorker)
+    worker
   end
+
+  defp worker_port, do: :sys.get_state(next_worker()).port
 
   defp one_shot(action, payload) do
     path =
@@ -396,7 +401,7 @@ defmodule Tensorloom.PythonWorkerTest do
     assert worker_port() == port
 
     {_, 0} = System.cmd("kill", [Integer.to_string(os_pid)])
-    wait_closed(port, 200)
+    wait_until(fn -> Port.info(port) == nil end)
 
     assert {:ok, ^source} = P.compile(relu(), lowering: :native)
     refute worker_port() == port
@@ -404,18 +409,18 @@ defmodule Tensorloom.PythonWorkerTest do
 
   test "a request queued before the worker's exit is noticed gets a fresh worker" do
     assert {:ok, source} = P.compile(relu(), lowering: :native)
+    worker = next_worker()
     port = worker_port()
     {:os_pid, os_pid} = Port.info(port, :os_pid)
-    server = GenServer.whereis(Tensorloom.PythonWorker)
 
-    # Queue a request, then let the worker die, so its exit_status message
-    # arrives behind the request.
-    :sys.suspend(server)
+    # Queue a request, then let the Python process die, so its exit_status
+    # message arrives behind the request.
+    :sys.suspend(worker)
     task = Task.async(fn -> P.compile(relu(), lowering: :native) end)
-    wait_until(fn -> elem(Process.info(server, :message_queue_len), 1) >= 1 end)
+    wait_until(fn -> elem(Process.info(worker, :message_queue_len), 1) >= 1 end)
     {_, 0} = System.cmd("kill", ["-9", Integer.to_string(os_pid)])
     wait_until(fn -> Port.info(port) == nil end)
-    :sys.resume(server)
+    :sys.resume(worker)
 
     assert Task.await(task, 60_000) == {:ok, source}
   end
@@ -431,20 +436,50 @@ defmodule Tensorloom.PythonWorkerTest do
     end
   end
 
+  test "a stuck request blocks only its own caller" do
+    assert System.schedulers_online() > 1, "the pool needs room for a second worker"
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    stuck = next_worker()
+
+    :sys.suspend(stuck)
+    blocked = Task.async(fn -> P.compile(relu(), lowering: :native) end)
+    wait_until(fn -> elem(Process.info(stuck, :message_queue_len), 1) >= 1 end)
+
+    # The stuck worker is checked out, so this request gets another one.
+    assert P.compile(relu(), lowering: :native) == {:ok, source}
+
+    :sys.resume(stuck)
+    assert Task.await(blocked, 60_000) == {:ok, source}
+  end
+
+  test "a worker whose caller dies mid-request is stopped, not reused" do
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    worker = next_worker()
+    {:os_pid, os_pid} = Port.info(worker_port(), :os_pid)
+    ref = Process.monitor(worker)
+
+    :sys.suspend(worker)
+    caller = spawn(fn -> P.compile(relu(), lowering: :native) end)
+    wait_until(fn -> elem(Process.info(worker, :message_queue_len), 1) >= 1 end)
+    Process.exit(caller, :kill)
+
+    assert_receive {:DOWN, ^ref, :process, ^worker, :killed}, 5_000
+
+    wait_until(fn ->
+      match?(
+        {_, 1},
+        System.cmd("kill", ["-0", Integer.to_string(os_pid)], stderr_to_stdout: true)
+      )
+    end)
+
+    refute Map.has_key?(:sys.get_state(Tensorloom.PythonWorker).workers, worker)
+    assert P.compile(relu(), lowering: :native) == {:ok, source}
+  end
+
   defp wait_until(ready, tries \\ 200) when tries > 0 do
     unless ready.() do
       Process.sleep(25)
       wait_until(ready, tries - 1)
-    end
-  end
-
-  defp wait_closed(port, tries) when tries > 0 do
-    if Port.info(port) == nil or
-         not Map.has_key?(:sys.get_state(Tensorloom.PythonWorker), @python) do
-      :ok
-    else
-      Process.sleep(50)
-      wait_closed(port, tries - 1)
     end
   end
 end

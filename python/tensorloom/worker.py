@@ -1,8 +1,9 @@
 """Long-lived Python end of Elixir's compiler bridge (TL-23).
 
-``Tensorloom.PythonWorker`` starts ``python -m tensorloom.worker`` once per
-interpreter and sends one JSON request per line, ``{"action", "request"}``,
-with the actions and requests of ``python -m tensorloom.cli``. Each request
+Each ``Tensorloom.PythonWorker.Instance`` in Elixir's worker pool starts
+``python -m tensorloom.worker`` once and sends it one JSON request per line,
+``{"action", "request"}``, with the actions and requests of
+``python -m tensorloom.cli``. Each request
 gets one JSON line back: ``{"output": text}`` with what the one-shot command
 prints on success, or ``{"error": text}`` with what it prints on failure.
 

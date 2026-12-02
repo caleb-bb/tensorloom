@@ -22,12 +22,15 @@ class Diagnostic(ValueError):
 
 
 # Graph actions run in Elixir (TL-23). Inside ``tensorloom.worker`` they go
-# back up the channel Elixir opened. Otherwise one long-lived
-# ``mix run scripts/graph.exs serve`` per Python process answers them, one
-# JSON line per request. ``scripts/graph.exs`` keeps the one-shot form.
+# back up the channel Elixir opened. Otherwise long-lived
+# ``mix run scripts/graph.exs serve`` workers answer them, one JSON line per
+# request. A call takes an idle worker or starts one, so threads do not wait
+# for each other; a single-threaded process starts exactly one.
+# ``scripts/graph.exs`` keeps the one-shot form.
 _channel = None
-_worker = None
-_worker_lock = threading.Lock()
+_idle = []  # workers not serving a request, most recently used last
+_started = []  # every worker this process started, for shutdown
+_pool_lock = threading.Lock()
 
 
 def use_channel(channel):
@@ -117,12 +120,31 @@ class _ElixirWorker:
                 self.proc.wait()
 
 
-def _close_worker():
-    if _worker is not None and _worker.alive():
-        _worker.close()
+def _checkout():
+    with _pool_lock:
+        while _idle:
+            worker = _idle.pop()
+            if worker.alive():
+                return worker
+    worker = _ElixirWorker()
+    with _pool_lock:
+        _started[:] = [w for w in _started if w.alive()] + [worker]
+    return worker
 
 
-atexit.register(_close_worker)
+def _checkin(worker):
+    if worker.alive():
+        with _pool_lock:
+            _idle.append(worker)
+
+
+def _close_workers():
+    for worker in _started:
+        if worker.alive():
+            worker.close()
+
+
+atexit.register(_close_workers)
 
 
 def elixir(action, graph, *arguments):
@@ -132,11 +154,11 @@ def elixir(action, graph, *arguments):
     if _channel is not None:
         response = _channel.call(line)
     else:
-        global _worker
-        with _worker_lock:
-            if _worker is None or not _worker.alive():
-                _worker = _ElixirWorker()
-            response = _worker.request(line)
+        worker = _checkout()
+        try:
+            response = worker.request(line)
+        finally:
+            _checkin(worker)
     if "ok" in response:
         return response["ok"]
     try:
