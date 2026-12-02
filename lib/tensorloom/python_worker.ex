@@ -16,6 +16,9 @@ defmodule Tensorloom.PythonWorker do
   one-shot `python -m tensorloom.cli` would have printed.
   """
   def request(python, root, action, payload) do
+    # System.cmd/3 looked bare names up on PATH; Port.open/2 does not.
+    python = System.find_executable(python) || :erlang.error(:enoent)
+
     case GenServer.call(server(), {:request, python, root, action, payload}, :infinity) do
       {:raise, kind, reason, stack} -> :erlang.raise(kind, reason, stack)
       reply -> reply
@@ -40,11 +43,10 @@ defmodule Tensorloom.PythonWorker do
 
   @impl true
   def handle_call({:request, python, root, action, payload}, _from, ports) do
-    port = Map.get_lazy(ports, python, fn -> open(python, root) end)
+    port = dispatch(ports, python, root, %{"action" => action, "request" => payload})
     ports = Map.put(ports, python, port)
 
     try do
-      send_line(port, %{"action" => action, "request" => payload})
       await(port, [])
     catch
       kind, reason ->
@@ -72,6 +74,29 @@ defmodule Tensorloom.PythonWorker do
     do: {:noreply, Map.reject(ports, fn {_, p} -> p == port end)}
 
   def handle_info(_message, ports), do: {:noreply, ports}
+
+  # Sends the request and returns the port it went to. A worker that exited
+  # between requests may still be in `ports`: its exit_status message can be
+  # queued behind this request. A closed port is replaced, never reused.
+  defp dispatch(ports, python, root, request) do
+    with {:ok, port} <- Map.fetch(ports, python),
+         true <- Port.info(port) != nil,
+         :ok <- try_send(port, request) do
+      port
+    else
+      _ ->
+        port = open(python, root)
+        send_line(port, request)
+        port
+    end
+  end
+
+  defp try_send(port, request) do
+    send_line(port, request)
+    :ok
+  rescue
+    ArgumentError -> :closed
+  end
 
   defp open(python, root) do
     Port.open({:spawn_executable, python}, [

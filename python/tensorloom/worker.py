@@ -22,15 +22,22 @@ class Channel:
 
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
+        # Set when a call is interrupted before its reply is read. The reply
+        # would be taken as the answer to a later call, so the worker exits.
+        self.broken = False
 
     def send(self, message):
         self.writer.write(json.dumps(message) + "\n")
         self.writer.flush()
 
     def call(self, request_line):
-        self.writer.write('{"call": ' + request_line + "}\n")
-        self.writer.flush()
-        line = self.reader.readline()
+        try:
+            self.writer.write('{"call": ' + request_line + "}\n")
+            self.writer.flush()
+            line = self.reader.readline()
+        except BaseException:
+            self.broken = True
+            raise
         if not line:
             raise EOFError("Elixir closed the worker channel")
         return json.loads(line)["reply"]
@@ -57,13 +64,16 @@ def main():
             channel.send({"error": startup})
             continue
         try:
-            output = cli.run(message["action"], message["request"])
+            response = {"output": cli.run(message["action"], message["request"])}
         except cli.REPORTED as exc:
-            channel.send({"error": cli.report(exc) + "\n"})
+            response = {"error": cli.report(exc) + "\n"}
         except Exception as exc:
-            channel.send({"error": "".join(traceback.format_exception(exc))})
-        else:
-            channel.send({"output": output})
+            response = {"error": "".join(traceback.format_exception(exc))}
+        if channel.broken:
+            # Exit without answering: Elixir reports the exit for this request
+            # and starts a fresh worker for the next one.
+            return
+        channel.send(response)
 
 
 if __name__ == "__main__":

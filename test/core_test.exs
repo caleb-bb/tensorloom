@@ -402,6 +402,42 @@ defmodule Tensorloom.PythonWorkerTest do
     refute worker_port() == port
   end
 
+  test "a request queued before the worker's exit is noticed gets a fresh worker" do
+    assert {:ok, source} = P.compile(relu(), lowering: :native)
+    port = worker_port()
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    server = GenServer.whereis(Tensorloom.PythonWorker)
+
+    # Queue a request, then let the worker die, so its exit_status message
+    # arrives behind the request.
+    :sys.suspend(server)
+    task = Task.async(fn -> P.compile(relu(), lowering: :native) end)
+    wait_until(fn -> elem(Process.info(server, :message_queue_len), 1) >= 1 end)
+    {_, 0} = System.cmd("kill", ["-9", Integer.to_string(os_pid)])
+    wait_until(fn -> Port.info(port) == nil end)
+    :sys.resume(server)
+
+    assert Task.await(task, 60_000) == {:ok, source}
+  end
+
+  test "a bare interpreter name is looked up on PATH, as System.cmd/3 did" do
+    path = System.get_env("PATH")
+    System.put_env("PATH", Path.dirname(@python) <> ":" <> path)
+
+    try do
+      assert {:ok, _} = P.compile(relu(), lowering: :native, python: "python")
+    after
+      System.put_env("PATH", path)
+    end
+  end
+
+  defp wait_until(ready, tries \\ 200) when tries > 0 do
+    unless ready.() do
+      Process.sleep(25)
+      wait_until(ready, tries - 1)
+    end
+  end
+
   defp wait_closed(port, tries) when tries > 0 do
     if Port.info(port) == nil or
          not Map.has_key?(:sys.get_state(Tensorloom.PythonWorker), @python) do

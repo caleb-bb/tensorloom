@@ -50,6 +50,9 @@ class _ElixirWorker:
             text=True,
             encoding="utf-8",
         )
+        self.exchange(self.handshake)
+
+    def handshake(self):
         if self.receive() != {"ready": True}:
             self.fail("unexpected first line")
 
@@ -57,12 +60,34 @@ class _ElixirWorker:
         return self.owner == os.getpid() and self.proc.poll() is None
 
     def request(self, line):
+        def step():
+            self.send(line)
+            return self.receive()
+
+        return self.exchange(step)
+
+    def exchange(self, step):
+        """Run one write/read step; if it is interrupted, discard the worker.
+
+        A reply left unread in the pipe would be taken as the answer to the
+        next request, so an interrupted worker must not be reused.
+        """
+        try:
+            return step()
+        except Diagnostic:
+            raise
+        except BaseException:
+            self.proc.kill()
+            self.proc.wait()
+            raise
+
+    def send(self, line):
         try:
             self.proc.stdin.write(line + "\n")
             self.proc.stdin.flush()
-        except OSError:
+        except BrokenPipeError:
+            # The worker exited; report what it printed.
             self.fail("")
-        return self.receive()
 
     def receive(self):
         line = self.proc.stdout.readline()
