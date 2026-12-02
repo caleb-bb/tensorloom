@@ -130,9 +130,11 @@ mix test                       # adds the authored ExUnit tests
   in the PR. A change to `docs/`, `canonical_decisions.yaml` or
   `canonical_refs.yaml` is then unchecked by Canon; say that too.
 - Any other exit 1 is a failure. Use the Red suite rules.
-- Case counts are in `artifacts/elixir-native.json` and
-  `artifacts/pytorch-native.json`. `artifacts/verification-summary.json` is
-  not written when Canon crashes.
+- Case counts are in `artifacts/elixir-native.stderr.log` (ExUnit's
+  `Result: N passed`) and `artifacts/pytorch-native.stderr.log` (one pytest
+  `N passed in …` line per run; add them). `artifacts/*-native.json` lists
+  the laws that ran (`ran`) and whether all passed (`ok`), not case counts.
+  `artifacts/verification-summary.json` is not written when Canon crashes.
 - `npm run verify -- --cached` is for iterating. Report a fresh run.
 - Invoke the tools through the npm scripts, or as
   `node node_modules/lawspec/bin/lawspec.mjs` and
