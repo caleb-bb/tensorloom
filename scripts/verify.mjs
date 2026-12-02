@@ -9,13 +9,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
+import { lawspecNode } from './tooling.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const cli = resolve(root, 'node_modules/lawspec/bin/lawspec.mjs');
 const canonCli = resolve(root, 'node_modules/ricestax/bin/ricestax.mjs');
 // Canon may run under a different Node than LawSpec: the pinned Canon CLI
 // segfaults under Node 22 in Linux. TENSORLOOM_CANON_NODE names that Node.
 const canonNode = process.env.TENSORLOOM_CANON_NODE || process.execPath;
-const summary = { outcome: 'not-finished', components: {}, canon: { status: 'not-run' } };
+// LawSpec runs under the Node TENSORLOOM_LAWSPEC_NODE names (see tooling.mjs).
+const summary = { outcome: 'not-finished', lawspec: {}, components: {}, canon: { status: 'not-run' } };
 const freshness = process.argv.includes('--cached') ? [] : ['--fresh'];
 mkdirSync(resolve(root, 'artifacts'), { recursive: true });
 
@@ -103,25 +105,29 @@ if (compile.error || compile.signal || compile.status !== 0) {
   finish('compile-failed', 1, `mix compile failed (${describe(compile)}).`);
 }
 
+const lawspecNodeVersion = spawnSync(lawspecNode, ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'unknown';
+summary.lawspec.node = lawspecNodeVersion;
+console.log(`LawSpec runs under Node ${lawspecNodeVersion}`);
+
 for (const [component, config, target, componentRoot] of [
   ['elixir', 'lawspec.edn', 'elixir', '.'],
   ['pytorch', 'python/lawspec.edn', 'python', 'python'],
 ]) {
   const entry = { definitions: 'not-run', native: 'not-run' };
   summary.components[component] = entry;
-  const definitions = spawn(`${component}-definitions`, process.execPath, [cli, 'check', '--config', config, '--json']);
+  const definitions = spawn(`${component}-definitions`, lawspecNode, [cli, 'check', '--config', config, '--json']);
   if (definitions.error || definitions.signal || definitions.status !== 0) {
     entry.definitions = 'failed';
     echo(definitions);
     finish('definitions-failed', 1, `${component}: LawSpec definitions failed (${describe(definitions)}).`);
   }
   entry.definitions = 'passed';
-  const generation = spawn(`${component}-generation`, process.execPath, [cli, 'generate', '--config', config, '--target', target]);
+  const generation = spawn(`${component}-generation`, lawspecNode, [cli, 'generate', '--config', config, '--target', target]);
   if (generation.error || generation.signal || generation.status !== 0) {
     echo(generation);
     finish('generation-failed', 1, `${component}: LawSpec generation failed (${describe(generation)}).`);
   }
-  const native = spawn(`${component}-native`, process.execPath, [cli, 'test', '--config', config, '--target', target, ...freshness, '--json']);
+  const native = spawn(`${component}-native`, lawspecNode, [cli, 'test', '--config', config, '--target', target, ...freshness, '--json']);
   let results = null;
   try { results = JSON.parse(native.stdout); } catch { results = null; }
   entry.results = results;

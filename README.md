@@ -23,7 +23,10 @@ below are separate projects.
 
 Install these tools first:
 
-- [Node.js](https://nodejs.org/en/download) 22 or later, with npm.
+- [Node.js](https://nodejs.org/en/download) 22 or later, with npm. On Linux,
+  LawSpec and Canon crash under Node 22, so also install Node 24 and point
+  `TENSORLOOM_LAWSPEC_NODE` and `TENSORLOOM_CANON_NODE` at its `node` binary
+  before running setup.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) to install the
   locked Python environment. Setup uses Python 3.13.15 and PyTorch 2.14.1.
 - [Elixir and Erlang/OTP](https://elixir-lang.org/install.html). The tested
