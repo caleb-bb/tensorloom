@@ -299,10 +299,25 @@ law "|deliberate compiler defects violate observable conformance| is
   end for all end definition
 end law
 
-law "|every case and defect is judged under rows that exist| is
-  definition: for all (case of type ConformanceCase) (defect of type Mutation) =>
-    (coveredComparison (comparisonFor case) and coveredComparison (mutationComparison defect)) must be true
+law "|every case is judged under rows that exist| is
+  definition: for all (case of type ConformanceCase) =>
+    coveredComparison (comparisonFor case) must be true
   end for all end definition
+end law
+
+law "|every defect is judged under rows that exist| is
+  definition: for all (defect of type Mutation) =>
+    coveredComparison (mutationComparison defect) must be true
+  end for all end definition
+end law
+
+-- The mutation both coverage laws must reject: a case or defect judged at a
+-- level that has no rows.
+law "|a comparison at a level without rows is not covered| is
+  definition:
+    not (coveredComparison (tolerance.Comparison record{engine = tolerance.PyTorchNative, level = tolerance.SingleOp})) and
+    not (coveredComparison (tolerance.Comparison record{engine = tolerance.PyTorchExpanded, level = tolerance.SingleOp}))
+  end definition
 end law
 
 law "|shape inference agrees with independent PyTorch geometry and dtype| is
