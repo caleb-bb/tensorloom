@@ -21,14 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Canon runs under Node 24: the pinned Canon CLI segfaults under
-      # Node 22 on Linux (TL-01). Everything else runs under Node 22, which
-      # the second setup-node puts first on PATH.
+      # LawSpec and Canon run under Node 24: under Node 22 on Linux the pinned
+      # Canon CLI segfaults (TL-01) and the pinned LawSpec CLI segfaults in
+      # check, generate and test (TL-71). Everything else runs under Node 22,
+      # which the second setup-node puts first on PATH.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Record Canon's Node
-        run: echo "TENSORLOOM_CANON_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Record LawSpec's and Canon's Node
+        run: |
+          echo "TENSORLOOM_LAWSPEC_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "TENSORLOOM_CANON_NODE=$(command -v node)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
@@ -45,6 +48,7 @@ jobs:
       - name: Toolchain versions
         run: |
           node --version
+          "$TENSORLOOM_LAWSPEC_NODE" --version
           "$TENSORLOOM_CANON_NODE" --version
           elixir --version
           uv --version
@@ -99,6 +103,7 @@ jobs:
             } else {
               const s = JSON.parse(fs.readFileSync(path, "utf8"));
               out.push(`Outcome: **${s.outcome}**`, "");
+              out.push(`LawSpec under Node ${(s.lawspec || {}).node || "?"}`, "");
               out.push("| Component | Definitions | Native | Cases | Passed | Failed |");
               out.push("| --- | --- | --- | --- | --- | --- |");
               for (const [name, c] of Object.entries(s.components || {})) {

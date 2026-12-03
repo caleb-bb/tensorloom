@@ -1,4 +1,4 @@
-import { components, lawspec, run } from './tooling.mjs';
+import { components, lawspec, lawspecNode, run } from './tooling.mjs';
 for (const [, config, target] of components) {
-  run(process.execPath, [lawspec, 'generate', '--config', config, '--target', target]);
+  run(lawspecNode, [lawspec, 'generate', '--config', config, '--target', target]);
 }
