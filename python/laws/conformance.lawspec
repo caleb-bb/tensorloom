@@ -1,5 +1,6 @@
 -- ref:DEC-project-name
 -- ref:DEC-law-owned-conformance
+-- ref:DEC-core-aten-capture
 unit tensorloom_contracts.conformance
 
 import tensorloom.tolerance as tolerance
@@ -135,6 +136,94 @@ type ImportCase is a record{
 }
 end type
 
+-- Core-ATen capture (ref:DEC-core-aten-capture). The expansion fixtures that
+-- are captured from a PyTorch module and do not mutate a buffer.
+type CapturedExpansion is one of
+  | CapturedLinear
+  | CapturedSoftmax
+  | CapturedEmptySoftmax
+  | CapturedConv
+  | CapturedMaxPool
+  | CapturedAvgPool
+  | CapturedLayerNorm
+end type
+
+type CoreExpansionCase is a record{
+  expansion of type CapturedExpansion
+  lowering of type Lowering
+}
+end type
+
+-- Models that capture method core_aten must refuse: control flow on a tensor
+-- value, an operator the registry does not import, and a training-mode module
+-- whose graph writes a buffer (TL-36).
+type CoreRejection is one of
+  | CoreDynamicControl
+  | CoreUnknownOperator
+  | CoreMutatingTraining
+end type
+
+-- Every conformance model that is captured from a PyTorch module, in eval mode
+-- or without buffer mutation, run again through capture method core_aten.
+-- Each constructor reuses the model of the case named after "Core":
+-- ModuleExecution, SharedExecution, CellExecution, SequenceExecution,
+-- EmbeddingExecution, FrozenState, SavedExport, CapturedExport,
+-- CapturedConditional, ImportedExecution and ExpandedExecution. CoreModes is
+-- new: one module whose forward differs between training and eval, observed
+-- in both. BatchState and the BatchNorm expansion write buffers in training
+-- mode and belong to TL-36.
+type CoreAtenCase is one of
+  | CoreModule of type KernelCase
+  | CoreShared of type SharedCase
+  | CoreCell of type CellCase
+  | CoreSequence of type CellCase
+  | CoreEmbedding of type Lowering
+  | CoreFrozen of type Lowering
+  | CoreSaved of type Lowering
+  | CoreDynamic of type Lowering
+  | CoreConditional of type Lowering
+  | CoreImported of type ImportCase
+  | CoreExpanded of type CoreExpansionCase
+  | CoreModes of type Lowering
+  | CoreRejected of type CoreRejection
+end type
+
+-- Models whose captured structure is checked. Every leaf module is a layer
+-- class that a registry library op imports, so the PyTorch module tree alone
+-- says which op each module region must hold.
+--   NestedBlocks      a block of Linear then LayerNorm, then a Linear head
+--   KeywordInput      an RNNCell whose hidden state is passed by keyword
+--   DataclassOutput   two Linear layers returned as a dataclass
+--   NamedTupleOutput  two Linear layers returned as a named tuple
+--   ModeDependent     Linear in training mode, LayerNorm in eval mode
+--   LayerModel        the ModuleExecution layer of that kernel
+--   CellModel         the CellExecution cell
+--   ImportedModel     the ImportedExecution module, in eval mode
+type CaptureModel is one of
+  | NestedBlocks
+  | KeywordInput
+  | DataclassOutput
+  | NamedTupleOutput
+  | ModeDependent
+  | LayerModel of type Kernel
+  | CellModel of type Cell
+  | ImportedModel of type ImportedLibrary
+end type
+
+-- Deliberate defects in capture method core_aten.
+--   DecomposeLibraryLayer  a library layer is lowered to primitives
+--   FlattenModuleRegions   every operation lands in the root region
+--   DropRecordedNames      output field names are not recorded
+--   FallBackToExport       the export method runs in place of core_aten
+--   SkipOtherMode          only the module's current mode is captured
+type CaptureDefect is one of
+  | DecomposeLibraryLayer
+  | FlattenModuleRegions
+  | DropRecordedNames
+  | FallBackToExport
+  | SkipOtherMode
+end type
+
 refinement Extent is (n of type Whole where n <= 8) end refinement
 refinement Shape is (sizes of type List Extent where prelude.length sizes <= 4) end refinement
 refinement TargetExtent is (n of type Integer where n >= -1 and n <= 8) end refinement
@@ -186,6 +275,7 @@ type ConformanceCase is one of
   | ImportedExecution of type ImportCase
   | NamedAxes
   | FrozenState
+  | CoreAtenExecution of type CoreAtenCase
 end type
 
 observe of type ConformanceCase -> Observation
@@ -194,6 +284,20 @@ mutated of type Mutation -> Observation
 mutationReference of type Mutation -> Observation
 inferShape of type ShapeCase -> Observation
 referenceShape of type ShapeCase -> Observation
+-- Structure observations carry no tensors. Their facts, in order:
+--   method:<capture method the graph records>
+--   modes:<the modes the graph holds: eval, training or eval,training>
+--   input:<graph input id>:<positional or keyword>, one per input
+--   output:<tensor, tuple or dict>:<recorded field names>:<plain, dataclass or namedtuple>
+--   <mode>:<module path, "." for the root>:<operation names in that region>,
+--     one per module region, in order of first execution, for each mode held
+--   unlocated:<ids of operator nodes with no module path or no stack trace>
+-- capturedStructure reads them from the captured graph. moduleStructure
+-- derives them from the PyTorch module, its call and the registry, without
+-- capturing.
+capturedStructure of type CaptureModel -> Observation
+moduleStructure of type CaptureModel -> Observation
+defectiveStructure of type CaptureDefect -> CaptureModel -> Observation
 
 mapping loweringEngine of type Lowering -> tolerance.Engine is
   row Native, tolerance.PyTorchNative
@@ -202,6 +306,25 @@ end mapping
 
 function wholeModel (lowering of type Lowering) -> tolerance.Comparison is
   tolerance.Comparison record{engine = loweringEngine lowering, level = tolerance.WholeModel}
+end function
+
+-- Rejections run on the expanded lowering, as RejectedExecution does.
+function coreAtenLowering (case of type CoreAtenCase) -> Lowering is
+  first matching case of case:
+    when CoreModule c then c.lowering
+    when CoreShared c then c.lowering
+    when CoreCell c then c.lowering
+    when CoreSequence c then c.lowering
+    when CoreEmbedding l then l
+    when CoreFrozen l then l
+    when CoreSaved l then l
+    when CoreDynamic l then l
+    when CoreConditional l then l
+    when CoreImported c then c.lowering
+    when CoreExpanded c then c.lowering
+    when CoreModes l then l
+    when CoreRejected r then Expanded
+  end case
 end function
 
 -- Cases without a lowering run on the expanded lowering (law_native.run_case).
@@ -228,6 +351,7 @@ function comparisonFor (case of type ConformanceCase) -> tolerance.Comparison is
     when ImportedExecution c then wholeModel c.lowering
     when NamedAxes then wholeModel Expanded
     when FrozenState then wholeModel Expanded
+    when CoreAtenExecution c then wholeModel (coreAtenLowering c)
   end case
 end function
 
@@ -318,6 +442,50 @@ law "|a comparison at a level without rows is not covered| is
     not (coveredComparison (tolerance.Comparison record{engine = tolerance.PyTorchNative, level = tolerance.SingleOp})) and
     not (coveredComparison (tolerance.Comparison record{engine = tolerance.PyTorchExpanded, level = tolerance.SingleOp}))
   end definition
+end law
+
+-- The relation of the capture-structure law. The second argument is the
+-- reference.
+function sameStructure (actual of type Observation) (expected of type Observation) -> Bool is
+  first matching case of actual:
+    when Observation record{tensors=a,facts=af} then first matching case of expected:
+      when Observation record{tensors=b,facts=bf} then af = bf and prelude.length a = prelude.length b
+    end case
+  end case
+end function
+
+-- Each defect's witness: a model on which the defect changes the structure
+-- and the corrupted graph is still valid.
+function captureDefectWitness (defect of type CaptureDefect) -> CaptureModel is
+  first matching case of defect:
+    when DecomposeLibraryLayer then CellModel Rnn
+    when FlattenModuleRegions then NestedBlocks
+    when DropRecordedNames then NamedTupleOutput
+    when FallBackToExport then NestedBlocks
+    when SkipOtherMode then ModeDependent
+  end case
+end function
+
+law "|core-ATen capture records its method modes names module regions and whole library layers| is
+  definition: for all (model of type CaptureModel) =>
+    sameStructure (capturedStructure model) (moduleStructure model) must be true
+  end for all end definition
+  expect capturedStructure model = expected
+  in table (model,expected):
+    row NestedBlocks, Observation record{tensors=[],facts=["method:core_aten", "modes:eval,training", "input:x:positional", "output:tensor::plain", "eval:.:call,call", "eval:block:call,call", "eval:block.lin:linear", "eval:block.ln:layer_norm", "eval:head:linear", "training:.:call,call", "training:block:call,call", "training:block.lin:linear", "training:block.ln:layer_norm", "training:head:linear", "unlocated:"]}
+  end table
+end law
+
+law "|every capture defect's witness passes without the defect| is
+  definition: for all (defect of type CaptureDefect) =>
+    sameStructure (capturedStructure (captureDefectWitness defect)) (moduleStructure (captureDefectWitness defect)) must be true
+  end for all end definition
+end law
+
+law "|capture defects are rejected on their witnesses| is
+  definition: for all (defect of type CaptureDefect) =>
+    sameStructure (defectiveStructure defect (captureDefectWitness defect)) (moduleStructure (captureDefectWitness defect)) must be false
+  end for all end definition
 end law
 
 law "|shape inference agrees with independent PyTorch geometry and dtype| is

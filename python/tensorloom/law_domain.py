@@ -278,3 +278,135 @@ ImportedExecution = make_dataclass(
 )
 NamedAxes = make_dataclass("NamedAxes", [], bases=(ConformanceCase,), frozen=True)
 FrozenState = make_dataclass("FrozenState", [], bases=(ConformanceCase,), frozen=True)
+CoreAtenExecution = make_dataclass(
+    "CoreAtenExecution", [("value", object)], bases=(ConformanceCase,), frozen=True
+)
+
+
+class CapturedExpansion:
+    pass
+
+
+CapturedLinear = make_dataclass(
+    "CapturedLinear", [], bases=(CapturedExpansion,), frozen=True
+)
+CapturedSoftmax = make_dataclass(
+    "CapturedSoftmax", [], bases=(CapturedExpansion,), frozen=True
+)
+CapturedEmptySoftmax = make_dataclass(
+    "CapturedEmptySoftmax", [], bases=(CapturedExpansion,), frozen=True
+)
+CapturedConv = make_dataclass(
+    "CapturedConv", [], bases=(CapturedExpansion,), frozen=True
+)
+CapturedMaxPool = make_dataclass(
+    "CapturedMaxPool", [], bases=(CapturedExpansion,), frozen=True
+)
+CapturedAvgPool = make_dataclass(
+    "CapturedAvgPool", [], bases=(CapturedExpansion,), frozen=True
+)
+CapturedLayerNorm = make_dataclass(
+    "CapturedLayerNorm", [], bases=(CapturedExpansion,), frozen=True
+)
+CoreExpansionCase = make_dataclass(
+    "CoreExpansionCase", [("expansion", object), ("lowering", object)], frozen=True
+)
+
+class CoreRejection:
+    pass
+
+
+CoreDynamicControl = make_dataclass(
+    "CoreDynamicControl", [], bases=(CoreRejection,), frozen=True
+)
+CoreUnknownOperator = make_dataclass(
+    "CoreUnknownOperator", [], bases=(CoreRejection,), frozen=True
+)
+CoreMutatingTraining = make_dataclass(
+    "CoreMutatingTraining", [], bases=(CoreRejection,), frozen=True
+)
+
+class CoreAtenCase:
+    pass
+
+
+CoreModule = make_dataclass(
+    "CoreModule", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreShared = make_dataclass(
+    "CoreShared", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreCell = make_dataclass(
+    "CoreCell", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreSequence = make_dataclass(
+    "CoreSequence", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreEmbedding = make_dataclass(
+    "CoreEmbedding", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreFrozen = make_dataclass(
+    "CoreFrozen", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreSaved = make_dataclass(
+    "CoreSaved", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreDynamic = make_dataclass(
+    "CoreDynamic", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreConditional = make_dataclass(
+    "CoreConditional", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreImported = make_dataclass(
+    "CoreImported", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreExpanded = make_dataclass(
+    "CoreExpanded", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreModes = make_dataclass(
+    "CoreModes", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreRejected = make_dataclass(
+    "CoreRejected", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+
+class CaptureModel:
+    pass
+
+
+NestedBlocks = make_dataclass("NestedBlocks", [], bases=(CaptureModel,), frozen=True)
+KeywordInput = make_dataclass("KeywordInput", [], bases=(CaptureModel,), frozen=True)
+DataclassOutput = make_dataclass(
+    "DataclassOutput", [], bases=(CaptureModel,), frozen=True
+)
+NamedTupleOutput = make_dataclass(
+    "NamedTupleOutput", [], bases=(CaptureModel,), frozen=True
+)
+ModeDependent = make_dataclass("ModeDependent", [], bases=(CaptureModel,), frozen=True)
+LayerModel = make_dataclass(
+    "LayerModel", [("value", object)], bases=(CaptureModel,), frozen=True
+)
+CellModel = make_dataclass(
+    "CellModel", [("value", object)], bases=(CaptureModel,), frozen=True
+)
+ImportedModel = make_dataclass(
+    "ImportedModel", [("value", object)], bases=(CaptureModel,), frozen=True
+)
+
+class CaptureDefect:
+    pass
+
+
+DecomposeLibraryLayer = make_dataclass(
+    "DecomposeLibraryLayer", [], bases=(CaptureDefect,), frozen=True
+)
+FlattenModuleRegions = make_dataclass(
+    "FlattenModuleRegions", [], bases=(CaptureDefect,), frozen=True
+)
+DropRecordedNames = make_dataclass(
+    "DropRecordedNames", [], bases=(CaptureDefect,), frozen=True
+)
+FallBackToExport = make_dataclass(
+    "FallBackToExport", [], bases=(CaptureDefect,), frozen=True
+)
+SkipOtherMode = make_dataclass("SkipOtherMode", [], bases=(CaptureDefect,), frozen=True)

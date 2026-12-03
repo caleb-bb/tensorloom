@@ -159,5 +159,17 @@
       "user-plan",
       "pytorch-accuracy"
     ]
+  },
+  "DEC-core-aten-capture": {
+    "status": "decided",
+    "opened": "0.2.0",
+    "decided": "0.2.0",
+    "question": "How does Tensorloom capture PyTorch models at core-ATen level?",
+    "answer": "The maintainer decided on 2026-11-30 to capture at core-ATen level and to capture training mode as well as eval. Add a third explicit capture method, core_aten, beside fx and export, with no fallback between methods. It calls torch.export.export with strict=False, then ExportedProgram.run_decompositions with PyTorch's default decomposition table minus the ATen operators that the registry imports for its library ops, so those layers stay single nodes and map through the registry's imports. PyTorch lowers batch normalisation and dropout to fused core operators whatever the table says; those map to the same library ops. Every other node must be listed in a registry imports entry, or capture fails with unsupported-operation and the operation ID. Primitives are never pattern-matched back into layers. Nodes are grouped by nn_module_stack path into nested call regions; module paths and stack traces are kept as metadata. A keyword input becomes a graph input named by its keyword. A dataclass output becomes a dictionary keyed by field name and a named-tuple output becomes a tuple; the field names and the kind of the original are recorded. Capture exports the module in eval mode and in training mode and joins the two graphs under a branch on the training primitive. The graph of the mode the module is in must convert, or capture fails with that graph's diagnostic. Until TL-36, when the other mode's graph writes a buffer, the captured graph holds the module's own mode alone and records which mode it holds; a training-mode module whose graph writes a buffer fails with unsupported-mutation. Any other failure in either mode fails capture. Non-strict export runs the module's Python directly, so Python side effects and value specialisation are fixed at capture time. The existing strict export method is unchanged. FX remains for readable layer-level graphs. Captured graphs are judged against PyTorch under DEC-tolerance-policy with the existing PyTorch native and expanded rows; capture adds no target and no registry field. Checked on PyTorch 2.14.1: 189 aten overloads carry the core tag; nn_module_stack and stack_trace are present on every call_function node after run_decompositions in both strict modes; linear, conv2d, layer_norm, softmax, max and average pooling, embedding, scaled dot-product attention and the recurrent cells stay whole when removed from the table; batch_norm becomes _native_batch_norm_legit_no_training in eval mode; dropout becomes native_dropout in training mode and disappears in eval mode. Extends DEC-import, which names two capture methods, without superseding it. Affects python/laws/conformance.lawspec, python/tensorloom/capture.py, priv/operations.json, graph_notation.txt and docs/reference/pytorch-comparison.md. Human vetting remains separate from automated validation.",
+    "refs": [
+      "user-plan",
+      "pytorch-export",
+      "pytorch-accuracy"
+    ]
   }
 }
