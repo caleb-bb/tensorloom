@@ -5,6 +5,10 @@ import { resolve } from 'node:path';
 
 export const root = fileURLToPath(new URL('..', import.meta.url));
 export const lawspec = resolve(root, 'node_modules/lawspec/bin/lawspec.mjs');
+// LawSpec may run under a different Node than the scripts: under Node 22 on
+// Linux the pinned LawSpec CLI segfaults when V8 collects garbage inside one
+// of its WASI calls (TL-71). TENSORLOOM_LAWSPEC_NODE names that Node.
+export const lawspecNode = process.env.TENSORLOOM_LAWSPEC_NODE || process.execPath;
 export const components = [
   ['elixir', 'lawspec.edn', 'elixir'],
   ['pytorch', 'python/lawspec.edn', 'python'],

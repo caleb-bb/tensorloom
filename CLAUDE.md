@@ -102,9 +102,10 @@ every push to any branch and on every pull request. Run the same steps by hand
 before every push.
 
 Fresh checkout (Node ≥ 22, uv, and the versions in `.tool-versions`):
-`npm ci`, `mix local.hex --force`, `npm run setup`. The maintainer's
-"Tensorloom" cloud environment has a setup script that does this; it is not in
-the repository yet (TL-59).
+`npm ci`, `mix local.hex --force`, `npm run setup`. On Linux, first set
+`TENSORLOOM_LAWSPEC_NODE` and `TENSORLOOM_CANON_NODE` to a Node 24 binary (see
+below): setup runs LawSpec too. The maintainer's "Tensorloom" cloud environment
+has a setup script that does this; it is not in the repository yet (TL-59).
 
 ```bash
 mix format --check-formatted
@@ -125,9 +126,13 @@ npm run demo
   passed, failed, skipped), counted from LawSpec's per-case reports in
   `.lawspec/reports/` and `python/.lawspec/reports/`. CI writes them to the job
   summary. `artifacts/*-native.json` lists the laws that ran, not cases.
-- Canon runs under the Node that `TENSORLOOM_CANON_NODE` names, else the Node
-  running verify. CI sets it to Node 24, where Canon runs; everything else runs
-  under Node 22. Set it to a Node 24 binary to run Canon by hand.
+- LawSpec runs under the Node that `TENSORLOOM_LAWSPEC_NODE` names, and Canon
+  under the Node that `TENSORLOOM_CANON_NODE` names; each falls back to the
+  Node running the script. LawSpec's Node covers `npm run setup`,
+  `npm run generate` and `npm run verify`; verify prints
+  `LawSpec runs under Node …` and records it in the summary under
+  `lawspec.node`. CI sets both to Node 24; everything else runs under Node 22.
+  On Linux, set both to a Node 24 binary before running the gates by hand.
 - **Where Canon crashes** (outcome `canon-crashed`), both components printed
   `<component>: LawSpec native execution passed (N cases)` and verify exits 1.
   That counts as: LawSpec passed, Canon not run. You may push. CI shows this
@@ -141,7 +146,8 @@ npm run demo
 - `npm run verify -- --cached` is for iterating. Report a fresh run.
 - Invoke the tools through the npm scripts, or as
   `node node_modules/lawspec/bin/lawspec.mjs` and
-  `node node_modules/ricestax/bin/ricestax.mjs canon <command>`. Never `npx`.
+  `node node_modules/ricestax/bin/ricestax.mjs canon <command>`, where `node`
+  is the Node those variables name (Node 24 on Linux). Never `npx`.
 - Without Erlang/Elixir, the only check that runs is
   `node node_modules/lawspec/bin/lawspec.mjs check --config <manifest>`.
 - The generated tests pass the format check as emitted. If the check fails on
@@ -205,13 +211,15 @@ Flag these. Do not silently fix, copy or work around them.
   Node 22.23.5 on Linux, on untouched `main`, in a container and on GitHub's
   runners. It runs under Node 24.22.3 on the runners, so CI runs Canon there.
   See Gates for what to do.
-- The pinned LawSpec 0.31.0 CLI segfaults intermittently under Node 22.23.5
-  on Linux, in `lawspec check` and `lawspec test`, for either component. How
-  often depends on the law files' content; a warm `.lawspec/cache` or
-  `python/.lawspec/cache` makes it more likely, but a cold run has crashed too.
-  Verify then reports `definitions-failed` or `tests-failed` (signal SIGSEGV).
-  Under Node 24.22.3 the same commands passed every time in a container, but
-  CI runs LawSpec under Node 22 (TL-71). Clear both caches before running the
-  gates by hand, and say so in the PR.
+- The pinned LawSpec 0.31.0 CLI segfaults under Node 22.23.5 on Linux, in
+  `check`, `generate` and `test`, intermittently and depending on the law
+  files and on `.lawspec/cache`. V8 runs a full garbage collection inside one
+  of LawSpec's WASI calls and crashes walking the stack. It ran without a
+  crash under Node 24.22.3, so the gates run LawSpec there (TL-71). Symptom:
+  verify ends `definitions-failed`, `generation-failed` or `tests-failed`
+  with `signal SIGSEGV`, or `npm run setup` fails in `lawspec generate`. If
+  verify printed `LawSpec runs under Node v22`, set `TENSORLOOM_LAWSPEC_NODE`
+  as in Gates and run again. A SIGSEGV under Node 24 is new: stop and report
+  it with the command and the law files.
 - One committed `.lawspec` file fails `lawspec fmt --check`. Do not reformat law
   files you are not changing.
