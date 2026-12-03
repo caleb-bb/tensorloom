@@ -5,7 +5,8 @@ title: Automated validation and review status
 ---
 # Automated validation and review status
 
-Validation date: 2026-10-26. Toolchain: Python 3.13.15, PyTorch 2.14.1,
+Validation date: 2026-10-26, for the fresh-checkout reproduction below. The
+LawSpec case counts were updated on 2026-12-02 for TL-52. Toolchain: Python 3.13.15, PyTorch 2.14.1,
 pytest 8.4.2, Hypothesis 6.170.12, Elixir 1.20.4, Erlang/OTP 29 and StreamData
 1.4.0. Generation uses the published LawSpec 0.31.0 npm release;
 `package-lock.json` fixes its dependencies and integrity hashes. No sibling
@@ -32,8 +33,9 @@ lowerings, and saved export reload; `mix test` passed all 211 cases. All 57
 compiler-owned files are excluded from the Git index. Local ownership metadata
 is recreated alongside ignored outputs rather than tracked separately.
 
-The Python suite is generated entirely from
-`python/laws/conformance.lawspec`. The fresh LawSpec CLI run passed all 314 native cases:
+The Python suite is generated from `python/laws/conformance.lawspec` and the
+shared `laws/tolerance.lawspec`. The fresh LawSpec CLI run on 2026-12-02 passed
+all 486 native cases, 432 for conformance and 54 for tolerance:
 
 - 114 finite execution cases covering the former numerical, gradient, state,
   identity, train/eval, capture, rewrite, control-flow and saved-export matrix.
@@ -42,21 +44,29 @@ The Python suite is generated entirely from
 - 162 independently known shape/dtype examples: the former 156 inputs plus six
   empty/nonempty Bool-matmul regressions exposed during migration.
 - 31 shape boundary cases, one bounded Hypothesis property and one replay slot.
-- One checked comparison law covering NaN, signed infinities, unequal lengths
-  and exact equal values.
+- 119 coverage cases. Each of the 114 execution cases and four mutation cases
+  is judged under a tolerance-table row that exists, and a comparison at a
+  level without rows is rejected.
+- 54 tolerance cases from `laws/tolerance.lawspec`. The table's tolerances are
+  nonnegative. Every value is close to itself under every row. Closeness is
+  measured against the reference and is not symmetric. A finite value is never
+  close to NaN or an infinity, and a key without a row admits nothing. The
+  earlier comparison law for NaN, signed infinities and unequal lengths moved
+  here. Six deliberate comparator defects must each break a fixed witness.
 
 Replay slots are reported separately from ordinary examples; they do not imply
 new input coverage. Numerical observations contain every output, gradient and
 state entry. Checked LawSpec definitions compare shape, dtype, structure and
-identity facts, Float32/Float64 tolerances and exact integer/boolean values.
+identity facts exactly, and samples under the tolerance table
+(ref:DEC-tolerance-policy), whose integer and boolean rows are exact.
 Native adapters construct fixtures and return observations; they contain no
 conformance assertions. The old handwritten pytest files and coarse cached
 Boolean probes are removed. [Conformance ownership](law-owned-conformance.md)
 maps every former test family and explains the tool-boundary assessment.
 
-The Elixir LawSpec runner has 190 native cases for exact shape models, JSON,
-ordered wiring, permutations, interfaces, expansion stability and compatible
-resolution. Supplementary ExUnit tests cover diagnostics, constructive shape
+On 2026-12-02 the Elixir LawSpec runner had 244 native cases for exact shape
+models, JSON, ordered wiring, permutations, interfaces, expansion stability,
+compatible resolution and the shared tolerance unit (54 of them). Supplementary ExUnit tests cover diagnostics, constructive shape
 properties, pure parallel regions, mutation permissions and buffer-preserving
 collapse. These supplement rather than replace executable contracts.
 

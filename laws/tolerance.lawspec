@@ -1,0 +1,455 @@
+-- ref:DEC-project-name
+-- ref:DEC-shapes ref:DEC-law-owned-conformance ref:DEC-tolerance-policy
+unit tensorloom.tolerance
+
+-- The tolerance policy (TL-52). Both LawSpec components compile this unit:
+-- lawspec.edn lists it, and python/lawspec.edn lists it beside python/laws.
+
+type Dtype is one of
+  | DtypeFloat32
+  | DtypeFloat64
+  | DtypeInt64
+  | DtypeBool
+end type
+
+-- An engine computes the actual value; the reference is plain PyTorch.
+-- Each Nx lowering on each Nx backend is added here when it exists.
+type Engine is one of
+  | PyTorchNative
+  | PyTorchExpanded
+end type
+
+-- How much computation lies between the inputs and the compared value.
+type Level is one of
+  | SingleOp
+  | WholeModel
+end type
+
+-- Values are exact rationals in every runtime. Signed zeros both map to
+-- Finite 0, so -0.0 is close to +0.0.
+type Sample is one of
+  | Finite of type Rational
+  | NotANumber
+  | PositiveInfinity
+  | NegativeInfinity
+end type
+
+type Comparison is a record
+{
+  engine of type Engine
+  level of type Level
+}
+end type
+
+type ToleranceKey is a record
+{
+  dtype of type Dtype
+  engine of type Engine
+  level of type Level
+}
+end type
+
+type Tolerance is a record
+{
+  relative of type Rational
+  absolute of type Rational
+}
+end type
+
+mapping dtypeText of type Dtype -> Text is
+  row DtypeFloat32, "float32"
+  row DtypeFloat64, "float64"
+  row DtypeInt64, "int64"
+  row DtypeBool, "bool"
+end mapping
+
+-- The only tolerance values. A key mapped to Absent has no row, and no
+-- comparison under it can pass. SingleOp rows wait for TL-29 and TL-54.
+mapping toleranceTable of type ToleranceKey -> Maybe Tolerance is
+  row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchNative, level =
+      WholeModel},
+  Present (Tolerance record{relative = rational(2, 100000), absolute =
+      rational(2, 1000000)})
+  row ToleranceKey record{dtype = DtypeFloat64, engine = PyTorchNative, level =
+      WholeModel},
+  Present (Tolerance record{relative = rational(1, 1000000000), absolute =
+      rational(1, 10000000000)})
+  row ToleranceKey record{dtype = DtypeInt64, engine = PyTorchNative, level =
+      WholeModel},
+  Present (Tolerance record{relative = 0, absolute = 0})
+  row ToleranceKey record{dtype = DtypeBool, engine = PyTorchNative, level =
+      WholeModel},
+  Present (Tolerance record{relative = 0, absolute = 0})
+  row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchExpanded, level
+    = WholeModel},
+  Present (Tolerance record{relative = rational(2, 100000), absolute =
+      rational(2, 1000000)})
+  row ToleranceKey record{dtype = DtypeFloat64, engine = PyTorchExpanded, level
+    = WholeModel},
+  Present (Tolerance record{relative = rational(1, 1000000000), absolute =
+      rational(1, 10000000000)})
+  row ToleranceKey record{dtype = DtypeInt64, engine = PyTorchExpanded, level =
+      WholeModel},
+  Present (Tolerance record{relative = 0, absolute = 0})
+  row ToleranceKey record{dtype = DtypeBool, engine = PyTorchExpanded, level =
+      WholeModel},
+  Present (Tolerance record{relative = 0, absolute = 0})
+  row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchNative, level =
+      SingleOp}, Absent
+  row ToleranceKey record{dtype = DtypeFloat64, engine = PyTorchNative, level =
+      SingleOp}, Absent
+  row ToleranceKey record{dtype = DtypeInt64, engine = PyTorchNative, level =
+      SingleOp}, Absent
+  row ToleranceKey record{dtype = DtypeBool, engine = PyTorchNative, level =
+      SingleOp}, Absent
+  row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchExpanded, level
+    = SingleOp}, Absent
+  row ToleranceKey record{dtype = DtypeFloat64, engine = PyTorchExpanded, level
+    = SingleOp}, Absent
+  row ToleranceKey record{dtype = DtypeInt64, engine = PyTorchExpanded, level =
+      SingleOp}, Absent
+  row ToleranceKey record{dtype = DtypeBool, engine = PyTorchExpanded, level =
+      SingleOp}, Absent
+end mapping
+
+function absolute (x of type Rational) -> Rational is if x < 0 then -x else x
+  end if end function
+
+function keyFor (dtype of type Dtype) (comparison of type Comparison) ->
+  ToleranceKey is
+  ToleranceKey record{dtype = dtype, engine = comparison.engine, level =
+      comparison.level}
+end function
+
+function hasRow (key of type ToleranceKey) -> Bool is
+  first matching case of toleranceTable key:
+    when Absent then false
+    when Present t then true
+  end case
+end function
+
+-- The relation is measured against the reference, the second sample.
+-- It is not symmetric.
+function closeWithin (actual of type Sample) (reference of type Sample) (t
+  of type Tolerance) -> Bool is
+  first matching case of actual:
+    when Finite a then first matching case of reference:
+        when Finite b then absolute (a-b) <= t.absolute + t.relative * absolute
+            b
+        when _ then false
+      end case
+    when NotANumber then reference = NotANumber
+    when PositiveInfinity then reference = PositiveInfinity
+    when NegativeInfinity then reference = NegativeInfinity
+  end case
+end function
+
+function closeSample (key of type ToleranceKey) (actual of type Sample)
+  (reference of type Sample) -> Bool is
+  first matching case of toleranceTable key:
+    when Absent then false
+    when Present t then closeWithin actual reference t
+  end case
+end function
+
+function samplesAtMatch (key of type ToleranceKey) (actual of type List Sample)
+  (reference of type List Sample) (index of type Integer) -> Bool is
+  first matching case of prelude.at index actual:
+    when Absent then false
+    when Present a then first matching case of prelude.at index reference:
+        when Absent then false
+        when Present b then closeSample key a b
+      end case
+  end case
+end function
+
+function samplesAtDiffer (key of type ToleranceKey) (actual of type List Sample)
+  (reference of type List Sample) (index of type Integer) -> Bool is
+  not (samplesAtMatch key actual reference index)
+end function
+
+function closeSamples (key of type ToleranceKey) (actual of type List Sample)
+  (reference of type List Sample) -> Bool is
+  hasRow key and
+    prelude.length actual = prelude.length reference and
+    not (prelude.any (samplesAtDiffer key actual reference) (prelude.range 0
+      (prelude.length actual)))
+end function
+
+-- Compare samples of a tensor whose dtype is named as observed. An unknown
+-- dtype has no row.
+function closeSamplesOf (dtypeName of type Text) (comparison of type Comparison)
+  (actual of type List Sample) (reference of type List Sample) -> Bool is
+  first matching case of dtypeTextInverse dtypeName:
+    when Absent then false
+    when Present d then closeSamples (keyFor d comparison) actual reference
+  end case
+end function
+
+function boundHolds (key of type ToleranceKey) (difference of type Rational)
+  (reference of type Rational) -> Bool is
+  first matching case of toleranceTable key:
+    when Absent then false
+    when Present t then absolute difference <= t.absolute + t.relative *
+        absolute reference
+  end case
+end function
+
+function neverCloseToNonfinite (key of type ToleranceKey) (b of type Rational)
+  -> Bool is
+  not (closeSample key (Finite b) NotANumber) and
+    not (closeSample key NotANumber (Finite b)) and
+    not (closeSample key (Finite b) PositiveInfinity) and
+    not (closeSample key PositiveInfinity (Finite b)) and
+    not (closeSample key (Finite b) NegativeInfinity) and
+    not (closeSample key NegativeInfinity (Finite b))
+end function
+
+function nonnegativeTolerance (row of type Maybe Tolerance) -> Bool is
+  first matching case of row:
+    when Absent then true
+    when Present t then t.relative >= 0 and t.absolute >= 0
+  end case
+end function
+
+function nonnegativeRow (key of type ToleranceKey) -> Bool is
+  nonnegativeTolerance (toleranceTable key)
+end function
+
+function closeToSelf (key of type ToleranceKey) (b of type Rational) -> Bool is
+  closeSample key (Finite b) (Finite b)
+end function
+
+law "|every tolerance in the table is nonnegative| is
+  definition: for all (key of type ToleranceKey) =>
+      nonnegativeRow key must be true
+    end for all end definition
+end law
+
+law "|a value is close to itself under every row| is
+  definition: for all (key of type ToleranceKey) (b of type Rational) =>
+      hasRow key implies closeToSelf key b
+    end for all end definition
+end law
+
+law "|a key with no row admits nothing| is
+  definition: for all (key of type ToleranceKey) (a of type Rational) (b of type
+      Rational) =>
+      not (hasRow key) implies not (closeSample key (Finite a) (Finite b))
+    end for all end definition
+end law
+
+law "|a perturbed value is close exactly when the bound holds at the reference| is
+  definition: for all (key of type ToleranceKey) (b of type Rational) (d of type
+      Rational) =>
+      closeSample key (Finite (b + d)) (Finite b) must be boundHolds key d b
+    end for all end definition
+  expect closeSample key (Finite (b + d)) (Finite b) = out
+  in table (key, b, d, out):
+    row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchNative, level
+      = WholeModel}, 1, rational(11, 500000), true
+    row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchNative, level
+      = WholeModel}, 1, rational(-11, 500000), true
+    row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchNative, level
+      = WholeModel}, 1, rational(110001, 5000000000), false
+    row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchNative, level
+      = WholeModel}, 0, rational(1, 500000), true
+    row ToleranceKey record{dtype = DtypeFloat32, engine = PyTorchNative, level
+      = WholeModel}, 0, rational(1000001, 500000000000), false
+    row ToleranceKey record{dtype = DtypeInt64, engine = PyTorchExpanded, level
+      = WholeModel}, 3, 0, true
+    row ToleranceKey record{dtype = DtypeInt64, engine = PyTorchExpanded, level
+      = WholeModel}, 3, 1, false
+    row ToleranceKey record{dtype = DtypeFloat64, engine = PyTorchNative, level
+      = SingleOp}, 1, 0, false
+  end table
+end law
+
+law "|a finite value is never close to NaN or an infinity| is
+  definition: for all (key of type ToleranceKey) (b of type Rational) =>
+      neverCloseToNonfinite key b must be true
+    end for all end definition
+end law
+
+law "|the reference is the second argument and closeness is not symmetric| is
+  definition:
+    closeSample (ToleranceKey record{dtype = DtypeFloat32, engine =
+        PyTorchNative, level = WholeModel})
+      (Finite 1) (Finite (1 + rational(220001, 10000000000))) and
+    not (closeSample (ToleranceKey record{dtype = DtypeFloat32, engine =
+        PyTorchNative, level = WholeModel})
+      (Finite (1 + rational(220001, 10000000000))) (Finite 1))
+  end definition
+end law
+
+law "|comparison distinguishes nonfinite values and rejects missing tensor values| is
+  definition:
+    closeSample (ToleranceKey record{dtype = DtypeInt64, engine = PyTorchNative,
+      level = WholeModel}) NotANumber NotANumber and
+    not (closeSample (ToleranceKey record{dtype = DtypeInt64, engine =
+        PyTorchNative, level = WholeModel}) PositiveInfinity NegativeInfinity)
+    and
+    not (closeSamples (ToleranceKey record{dtype = DtypeInt64, engine =
+        PyTorchNative, level = WholeModel}) [] [Finite 1]) and
+    not (closeSamples (ToleranceKey record{dtype = DtypeInt64, engine =
+        PyTorchNative, level = WholeModel}) [Finite 1] []) and
+    closeSample (ToleranceKey record{dtype = DtypeInt64, engine = PyTorchNative,
+      level = WholeModel}) (Finite 1) (Finite 1)
+  end definition
+end law
+
+law "|observed dtype names resolve only through the table| is
+  definition:
+    closeSamplesOf "float32" (Comparison record{engine = PyTorchNative, level =
+        WholeModel}) [Finite 1] [Finite 1] and
+    not (closeSamplesOf "float16" (Comparison record{engine = PyTorchNative,
+      level = WholeModel}) [Finite 1] [Finite 1]) and
+    not (closeSamplesOf "float32" (Comparison record{engine = PyTorchNative,
+      level = SingleOp}) [Finite 1] [Finite 1])
+  end definition
+end law
+
+-- Deliberate comparator defects (CLAUDE.md order of work, step 5). Each one
+-- breaks at least one witness in witnessesHold, and so at least one law above.
+type ComparatorDefect is one of
+  | ScaleByActual
+  | IgnoreLevel
+  | NonfiniteAsZero
+  | StrictBound
+  | NegatedAbsolute
+  | UnknownDtypeAsFloat64
+end type
+
+function defectiveTable (defect of type ComparatorDefect) (key of type
+  ToleranceKey) -> Maybe Tolerance is
+  first matching case of defect:
+    when IgnoreLevel then toleranceTable (ToleranceKey record{dtype = key.dtype,
+        engine = key.engine, level = WholeModel})
+    when NegatedAbsolute then first matching case of toleranceTable key:
+        when Absent then Absent
+        when Present t then Present (Tolerance record{relative = t.relative,
+            absolute = 0 - t.absolute})
+      end case
+    when _ then toleranceTable key
+  end case
+end function
+
+function finiteOrZero (x of type Sample) -> Sample is
+  first matching case of x:
+    when Finite v then Finite v
+    when _ then Finite 0
+  end case
+end function
+
+function strictlyWithin (actual of type Sample) (reference of type Sample) (t
+  of type Tolerance) -> Bool is
+  first matching case of actual:
+    when Finite a then first matching case of reference:
+        when Finite b then absolute (a-b) < t.absolute + t.relative * absolute b
+        when _ then false
+      end case
+    when _ then closeWithin actual reference t
+  end case
+end function
+
+function defectiveWithin (defect of type ComparatorDefect) (actual of type
+  Sample) (reference of type Sample) (t of type Tolerance) -> Bool is
+  first matching case of defect:
+    when ScaleByActual then closeWithin reference actual t
+    when NonfiniteAsZero then closeWithin (finiteOrZero actual) (finiteOrZero
+        reference) t
+    when StrictBound then strictlyWithin actual reference t
+    when _ then closeWithin actual reference t
+  end case
+end function
+
+function defectiveClose (defect of type ComparatorDefect) (key of type
+  ToleranceKey) (actual of type Sample) (reference of type Sample) -> Bool is
+  first matching case of defectiveTable defect key:
+    when Absent then false
+    when Present t then defectiveWithin defect actual reference t
+  end case
+end function
+
+function defectiveSamplesOf (defect of type ComparatorDefect) (dtypeName of type
+  Text) (comparison of type Comparison) (actual of type List Sample) (reference
+  of type List Sample) -> Bool is
+  first matching case of defect:
+    when UnknownDtypeAsFloat64 then first matching case of dtypeTextInverse
+        dtypeName:
+        when Absent then closeSamples (keyFor DtypeFloat64 comparison) actual
+            reference
+        when Present d then closeSamples (keyFor d comparison) actual reference
+      end case
+    when _ then closeSamplesOf dtypeName comparison actual reference
+  end case
+end function
+
+-- Absent is the comparator as defined above; Present selects a defect.
+function tableUnder (variant of type Maybe ComparatorDefect) (key of type
+  ToleranceKey) -> Maybe Tolerance is
+  first matching case of variant:
+    when Absent then toleranceTable key
+    when Present defect then defectiveTable defect key
+  end case
+end function
+
+function closeUnder (variant of type Maybe ComparatorDefect) (key of type
+  ToleranceKey) (actual of type Sample) (reference of type Sample) -> Bool is
+  first matching case of variant:
+    when Absent then closeSample key actual reference
+    when Present defect then defectiveClose defect key actual reference
+  end case
+end function
+
+function samplesOfUnder (variant of type Maybe ComparatorDefect) (dtypeName
+  of type Text) (comparison of type Comparison) (actual of type List Sample)
+  (reference of type List Sample) -> Bool is
+  first matching case of variant:
+    when Absent then closeSamplesOf dtypeName comparison actual reference
+    when Present defect then defectiveSamplesOf defect dtypeName comparison
+        actual reference
+  end case
+end function
+
+function nativeKey (dtype of type Dtype) (level of type Level) -> ToleranceKey
+  is
+  ToleranceKey record{dtype = dtype, engine = PyTorchNative, level = level}
+end function
+
+-- One witness per comparator law, in the order of the laws above.
+function witnessesHold (variant of type Maybe ComparatorDefect) -> Bool is
+  nonnegativeTolerance (tableUnder variant (nativeKey DtypeFloat32 WholeModel))
+    and
+    closeUnder variant (nativeKey DtypeInt64 WholeModel) (Finite 0) (Finite 0)
+    and
+    not (closeUnder variant (nativeKey DtypeFloat32 SingleOp) (Finite 1) (Finite
+      1)) and
+    not (closeUnder variant (nativeKey DtypeFloat32 WholeModel) (Finite (1 +
+      rational(220001, 10000000000))) (Finite 1)) and
+    not (closeUnder variant (nativeKey DtypeFloat32 WholeModel) (Finite 0)
+      NotANumber) and
+    closeUnder variant (nativeKey DtypeFloat32 WholeModel) (Finite 1) (Finite (1
+      + rational(220001, 10000000000))) and
+    not (closeUnder variant (nativeKey DtypeInt64 WholeModel) PositiveInfinity
+      NegativeInfinity) and
+    not (samplesOfUnder variant "float16" (Comparison record{engine =
+        PyTorchNative, level = WholeModel}) [Finite 1] [Finite 1])
+end function
+
+law "|the comparator satisfies every witness| is
+  definition:
+    witnessesHold Absent must be true
+  end definition
+end law
+
+function defectBreaksAWitness (defect of type ComparatorDefect) -> Bool is
+  not (witnessesHold (Present defect))
+end function
+
+law "|deliberate comparator defects violate the comparator laws| is
+  definition: for all (defect of type ComparatorDefect) =>
+      defectBreaksAWitness defect must be true
+    end for all end definition
+end law
+end unit

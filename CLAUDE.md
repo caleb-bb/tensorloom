@@ -55,7 +55,7 @@ Decided by the maintainer on 2026-11-30:
 | | Elixir frontend | Python backend |
 |---|---|---|
 | Manifest | `lawspec.edn` | `python/lawspec.edn` |
-| Laws | `laws/*.lawspec` | `python/laws/conformance.lawspec` |
+| Laws | `laws/*.lawspec` | `python/laws/conformance.lawspec` and the shared `laws/tolerance.lawspec` |
 | Adapters | `lib/tensorloom/law_adapters.ex` | `python/tensorloom/law_native.py`; types in `law_domain.py`; generators in `law_generators.py` |
 | Other authored tests | `test/core_test.exs` | none — do not add pytest files |
 
@@ -63,7 +63,7 @@ Decided by the maintainer on 2026-11-30:
   `:native-bindings` in its manifest. A new one needs a binding there.
 - `lawspec.edn` lists its law files by name under `:sources`. A new Elixir law
   file is not checked until it is added there. The Python manifest takes the
-  whole `laws` directory.
+  whole `laws` directory and `../laws/tolerance.lawspec`.
 - `priv/operations.json` is the only list of operations. Both runtimes read it.
 - Build output, git-ignored — never edit or commit, and never put authored
   code there: `generated/`, `test/support/`, `test/*_lawspec_test.exs`,

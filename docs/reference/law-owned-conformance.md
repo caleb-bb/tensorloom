@@ -10,9 +10,13 @@ All former handwritten Python conformance cases are represented by
 assertions, numeric tolerance, nonfinite behavior, generated shape requests and
 mutation rejection. Generated pytest/Hypothesis files are execution artifacts;
 there is no separate handwritten pytest suite. See ref:DEC-law-owned-conformance.
+Numeric tolerance and nonfinite behavior live in the shared unit
+`laws/tolerance.lawspec`, which the conformance unit imports
+(ref:DEC-tolerance-policy).
 
 The Elixir frontend uses `lawspec.edn`; the independently built Python backend
-uses `python/lawspec.edn`. Both run through `npm run verify` using the pinned
+uses `python/lawspec.edn`. Both manifests compile `laws/tolerance.lawspec`, so
+the comparator and its laws run in both components. Both run through `npm run verify` using the pinned
 published LawSpec 0.31.0 release (ref:DEC-build-artifacts). Generated artifacts
 are ignored and recreated locally. Native
 bindings return typed `Observation` values containing every output/gradient/state
@@ -51,13 +55,20 @@ observations, such as the three softmax boundaries or successive BatchNorm
 updates, retain all of those observations. Expanded sequence execution and
 inspected expansion gradients are included.
 
-`closeSample`, `closeSamples`, `closeTensor`, `closeTensors` and `equivalent` are
-checked LawSpec definitions. Finite values cross as exact rationals; NaN and
-signed infinities are separate constructors. Floating values use dtype-specific
-relative/absolute tolerances; integer and boolean values compare exactly. Length,
-shape, dtype and result structure are checked so empty or truncated observations
-cannot satisfy conformance. Sequence iteration checks every element, rather than
-sampling tensor entries.
+`closeSample` and `closeSamples` (in `laws/tolerance.lawspec`) and `closeTensor`,
+`closeTensors` and `equivalent` (in the conformance unit) are checked LawSpec
+definitions. Finite values cross as exact rationals; NaN and signed infinities
+are separate constructors, and both signed zeros are the rational 0. Each
+comparison names an engine and a level: `comparisonFor` gives every
+`ConformanceCase` the engine of its lowering (the expanded lowering when the case
+has none) and the WholeModel level. `toleranceTable` maps dtype, engine and level
+to relative and absolute tolerances, measured against the reference, which is the
+second argument. Integer and boolean rows are exact, and a key with no row admits
+nothing. Two coverage laws require every execution case and every mutation to be
+judged under rows that exist, so a mis-tagged case cannot pass the mutation law
+vacuously. Length, shape, dtype and result structure are checked so empty or
+truncated observations cannot satisfy conformance. Sequence iteration checks
+every element, rather than sampling tensor entries.
 
 Shape ranks are bounded by four, source extents by eight, and target extents by
 minus one through eight. These restrictions are part of the LawSpec type, so

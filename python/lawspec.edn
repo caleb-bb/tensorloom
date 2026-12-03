@@ -9,7 +9,8 @@
 :max-attempts 10000
 :max-shrinks 1000
 :exhaustive-limit 512}
-:sources ["laws"]
+:sources ["laws"
+"../laws/tolerance.lawspec"]
 :inputs ["tensorloom"
 "../lib"
 "../priv/operations.json"]
@@ -408,7 +409,7 @@
 "EmptyAxes"]
 :style "unit"
 :fields []}]}
-{:type "tensorloom_contracts.conformance::type::Sample"
+{:type "tensorloom.tolerance::type::Sample"
 :native ["tensorloom"
 "law_domain"
 "Sample"]

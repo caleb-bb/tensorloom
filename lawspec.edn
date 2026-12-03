@@ -4,7 +4,7 @@
  :language-profile "1.0-rc.2"
  :verification {:layers [:examples :property :exhaustive]}
  :generation {:cases 50 :max-attempts 10000 :max-shrinks 1000 :exhaustive-limit 4096}
- :sources ["laws/shapes.lawspec" "laws/graphs.lawspec"]
+ :sources ["laws/shapes.lawspec" "laws/graphs.lawspec" "laws/tolerance.lawspec"]
  :inputs ["lib" "python/tensorloom" "priv/operations.json"]
  :targets [{:language :elixir :root "." :source-dir "generated/elixir"
    :native-bindings {
