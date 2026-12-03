@@ -9,14 +9,18 @@ from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+import collections
 import copy
+import dataclasses
+import inspect
 import json
 import math
 import torch
 from torch import nn
 from . import capture, compile_graph, export_graph, Diagnostic
-from .capture import tensor_type, value_type
+from .capture import METHODS, tensor_type, value_type
 from .compiler import elixir, REGISTRY
+from . import core_aten
 from . import kernels
 from . import law_domain as D
 
@@ -225,7 +229,7 @@ def layer_fixture(kind, dtype, expansion=False):
     raise ValueError(kind)
 
 
-def module_case(case, actual, rec, defect=None):
+def module_case(case, actual, rec, defect=None, method=None):
     family = name(case)
     value = case.value
     dtype = (
@@ -256,7 +260,7 @@ def module_case(case, actual, rec, defect=None):
     x = torch.randn(shape, dtype=dtype, requires_grad=True)
     model = original
     if actual:
-        g = capture(original, (x,))
+        g = capture(original, (x,), method=method or "fx")
         if expansion:
             e = elixir("expand", g)
             rec.add("expansion_stable", elixir("expand", e) == e)
@@ -363,16 +367,23 @@ def error_code(fn):
     return "no-error"
 
 
-def run_case(case, actual, defect=None):
+def run_case(case, actual, defect=None, method=None, lowering=None):
+    """Run one case. ``method`` overrides the capture method of every model the
+    case captures from a PyTorch module; ``lowering`` gives one to a case that
+    carries none."""
     torch.set_num_threads(1)
     rec = Recorder()
     family = name(case)
     value = getattr(case, "value", None)
+    if family == "CoreAtenExecution":
+        return core_aten_case(value, actual, rec, defect)
     mode = (
-        "native" if name(getattr(value, "lowering", value)) == "Native" else "expanded"
+        "native"
+        if name(lowering or getattr(value, "lowering", value)) == "Native"
+        else "expanded"
     )
     if family in ("ModuleExecution", "ExpandedExecution"):
-        module_case(case, actual, rec, defect)
+        module_case(case, actual, rec, defect, method)
     elif family == "AttentionExecution":
         attention_case(case, actual, rec)
     elif family == "DropoutExecution":
@@ -381,7 +392,11 @@ def run_case(case, actual, defect=None):
         dtype = torch.float32 if name(value.precision) == "Float32" else torch.float64
         original = Shared().to(dtype)
         x = torch.randn(4, 3, dtype=dtype, requires_grad=True)
-        model = compiled(capture(original, (x,)), mode, defect) if actual else original
+        model = (
+            compiled(capture(original, (x,), method=method or "fx"), mode, defect)
+            if actual
+            else original
+        )
         rec.add("parameter_count", len(list(model.parameters())))
         rec.add(
             "shared_identity",
@@ -438,7 +453,7 @@ def run_case(case, actual, defect=None):
             if name(value.cell) == "Lstm"
             else h
         )
-        g = capture(original, (x, h)) if actual else None
+        g = capture(original, (x, h), method=method or "fx") if actual else None
         model = compiled(g, mode) if actual else original
         snapshot(rec, model, (x, h))
         if family == "SequenceExecution":
@@ -448,7 +463,11 @@ def run_case(case, actual, defect=None):
     elif family == "EmbeddingExecution":
         original = Unary(nn.Embedding(7, 3, padding_idx=0)).double()
         x = torch.tensor([[0, 2, 2], [1, 3, 6]])
-        model = compiled(capture(original, (x,)), mode) if actual else original
+        model = (
+            compiled(capture(original, (x,), method=method or "fx"), mode)
+            if actual
+            else original
+        )
         snapshot(rec, model, (x,), loss_mode="sum")
         rec.add(
             "invalid_index",
@@ -507,7 +526,7 @@ def run_case(case, actual, defect=None):
         "CapturedConditional",
         "ImportedExecution",
     ):
-        export_case(case, actual, mode, rec)
+        export_case(case, actual, mode, rec, method)
     elif family == "RejectedExecution":
         rejection_case(value, actual, rec)
     elif family == "NamedAxes":
@@ -541,7 +560,11 @@ def run_case(case, actual, defect=None):
 
         original = Model().eval()
         x = torch.randn(2)
-        model = compiled(capture(original, (x,)), mode) if actual else original
+        model = (
+            compiled(capture(original, (x,), method=method or "fx"), mode)
+            if actual
+            else original
+        )
         rec.add("training", model.training)
         rec.add("requires_grad", next(model.parameters()).requires_grad)
         rec.add("persistent_count", len(model.state_dict()))
@@ -673,7 +696,108 @@ def rejection_case(value, actual, rec):
         )
 
 
-def export_case(case, actual, mode, rec):
+class DataDependent(nn.Module):
+    def forward(self, x):
+        return x + 1 if x.sum() > 0 else x - 1
+
+
+class Unregistered(nn.Module):
+    def forward(self, x):
+        return torch.fft.fft(x)
+
+
+class ModeDependent(nn.Module):
+    """Linear in training mode, LayerNorm in eval mode."""
+
+    def __init__(self):
+        super().__init__()
+        self.train_path = nn.Linear(3, 3)
+        self.eval_path = nn.LayerNorm(3)
+
+    def forward(self, x):
+        return self.train_path(x) if self.training else self.eval_path(x)
+
+
+CORE_EXPANSIONS = {
+    "CapturedLinear": D.LinearExpansion,
+    "CapturedSoftmax": D.SoftmaxExpansion,
+    "CapturedEmptySoftmax": D.EmptySoftmaxExpansion,
+    "CapturedConv": D.ConvExpansion,
+    "CapturedMaxPool": D.MaxPoolExpansion,
+    "CapturedAvgPool": D.AvgPoolExpansion,
+    "CapturedLayerNorm": D.LayerNormExpansion,
+}
+
+
+def core_aten_case(case, actual, rec, defect=None):
+    """A conformance model run through capture method core_aten."""
+    family = name(case)
+    value = case.value
+    if family == "CoreRejected":
+        core_rejection(value, actual, rec)
+        return rec.result()
+    if family == "CoreModes":
+        mode = "native" if name(value) == "Native" else "expanded"
+        original = ModeDependent().double()
+        x = torch.randn(2, 3, dtype=torch.float64, requires_grad=True)
+        model = (
+            compiled(capture(original, (x,), method="core_aten"), mode)
+            if actual
+            else original
+        )
+        snapshot(rec, model, (x,), label="training")
+        model.eval()
+        snapshot(rec, model, (x,), label="eval")
+        return rec.result()
+    lowering = None
+    if family == "CoreFrozen":
+        mirrored, lowering = D.FrozenState(), value
+    elif family == "CoreExpanded":
+        mirrored = D.ExpandedExecution(
+            D.ExpansionCase(
+                expansion=CORE_EXPANSIONS[name(value.expansion)](),
+                lowering=value.lowering,
+            )
+        )
+    else:
+        mirrored = {
+            "CoreModule": D.ModuleExecution,
+            "CoreShared": D.SharedExecution,
+            "CoreCell": D.CellExecution,
+            "CoreSequence": D.SequenceExecution,
+            "CoreEmbedding": D.EmbeddingExecution,
+            "CoreSaved": D.SavedExport,
+            "CoreDynamic": D.CapturedExport,
+            "CoreConditional": D.CapturedConditional,
+            "CoreImported": D.ImportedExecution,
+        }[family](value)
+    return run_case(mirrored, actual, defect, method="core_aten", lowering=lowering)
+
+
+def core_rejection(value, actual, rec):
+    kind = name(value)
+    if not actual:
+        rec.add(
+            "diagnostic",
+            {
+                "CoreDynamicControl": "capture-failed",
+                "CoreUnknownOperator": "unsupported-operation",
+                "CoreMutatingTraining": "unsupported-mutation",
+            }[kind],
+        )
+        return
+    if kind == "CoreMutatingTraining":
+        model = Unary(nn.BatchNorm2d(3)).double()
+        x = torch.randn(2, 3, 4, 5, dtype=torch.float64)
+    else:
+        model = DataDependent() if kind == "CoreDynamicControl" else Unregistered()
+        x = torch.ones(2)
+    rec.add(
+        "diagnostic", error_code(lambda: capture(model, (x,), method="core_aten"))
+    )
+
+
+def export_case(case, actual, mode, rec, method=None):
     family = name(case)
     value = case.value
     if family in ("SavedExport", "CapturedExport"):
@@ -694,7 +818,7 @@ def export_case(case, actual, mode, rec):
             g = capture(
                 original,
                 (x,),
-                method="fx" if family == "SavedExport" else "export",
+                method=method or ("fx" if family == "SavedExport" else "export"),
                 dynamic_shapes=None if family == "SavedExport" else dynamic,
             )
             if family == "CapturedExport":
@@ -727,7 +851,9 @@ def export_case(case, actual, mode, rec):
         p = torch.tensor(True)
         if actual:
             if family == "CapturedConditional":
-                model = compiled(capture(Model(), (p, x), method="export"), mode)
+                model = compiled(
+                    capture(Model(), (p, x), method=method or "export"), mode
+                )
             else:
                 yes = graph(
                     dict(x=x),
@@ -787,7 +913,7 @@ def export_case(case, actual, mode, rec):
             original = Unary(nn.MaxPool2d(3, 2, 1, return_indices=True)).eval()
             x = torch.randn(2, 3, 6, 7)
         model = (
-            compiled(capture(original, (x,), method="export"), mode)
+            compiled(capture(original, (x,), method=method or "export"), mode)
             if actual
             else original
         )
@@ -859,6 +985,293 @@ def mutated(defect):
 
 def mutation_reference(defect):
     return reference(mutation_case(defect))
+
+
+class Binary(nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.layer = layer
+
+    def forward(self, x, h):
+        return self.layer(x, h)
+
+
+class Block(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(3, 4)
+        self.ln = nn.LayerNorm(4)
+
+    def forward(self, x):
+        return self.ln(self.lin(x))
+
+
+class NestedBlocks(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.block = Block()
+        self.head = nn.Linear(4, 2)
+
+    def forward(self, x):
+        return self.head(self.block(x))
+
+
+class KeywordInput(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.cell = nn.RNNCell(3, 4)
+
+    def forward(self, x, *, hidden):
+        return self.cell(x, hidden)
+
+
+@dataclasses.dataclass
+class HeadsData:
+    logits: torch.Tensor
+    hidden: torch.Tensor
+
+
+HeadsTuple = collections.namedtuple("HeadsTuple", ["logits", "hidden"])
+
+
+class TwoHeads(nn.Module):
+    def __init__(self, pack):
+        super().__init__()
+        self.head = nn.Linear(3, 2)
+        self.body = nn.Linear(3, 3)
+        self.pack = pack
+
+    def forward(self, x):
+        return self.pack(logits=self.head(x), hidden=self.body(x))
+
+
+def capture_fixture(model):
+    """The module, positional inputs and keyword inputs of a CaptureModel."""
+    kind = name(model)
+    double = torch.float64
+    if kind == "NestedBlocks":
+        return NestedBlocks(), (torch.randn(2, 3),), {}
+    if kind == "KeywordInput":
+        return KeywordInput(), (torch.randn(2, 3),), {"hidden": torch.randn(2, 4)}
+    if kind == "DataclassOutput":
+        return TwoHeads(HeadsData), (torch.randn(2, 3),), {}
+    if kind == "NamedTupleOutput":
+        return TwoHeads(HeadsTuple), (torch.randn(2, 3),), {}
+    if kind == "ModeDependent":
+        return ModeDependent(), (torch.randn(2, 3),), {}
+    if kind == "LayerModel":
+        layer, shape = layer_fixture(name(model.value), double)
+        return Unary(layer).double(), (torch.randn(shape, dtype=double),), {}
+    if kind == "CellModel":
+        cell = name(model.value)
+        cls = {"Rnn": nn.RNNCell, "Gru": nn.GRUCell, "Lstm": nn.LSTMCell}[cell]
+        h = torch.randn(2, 4, dtype=double)
+        h = (h, torch.randn(2, 4, dtype=double)) if cell == "Lstm" else h
+        return Binary(cls(3, 4)).double(), (torch.randn(2, 3, dtype=double), h), {}
+    library = name(model.value)
+    if library == "ImportedBatchNorm":
+        return (
+            Unary(nn.BatchNorm2d(3)).double().eval(),
+            (torch.randn(2, 3, 4, 5, dtype=double),),
+            {},
+        )
+    if library == "ImportedEmbedding":
+        return (
+            Unary(nn.Embedding(5, 3, padding_idx=0)).double().eval(),
+            (torch.tensor([[0, 2, 4]]),),
+            {},
+        )
+    return (
+        Unary(nn.MaxPool2d(3, 2, 1, return_indices=True)).eval(),
+        (torch.randn(2, 3, 6, 7),),
+        {},
+    )
+
+
+MODES = {False: "eval", True: "training"}
+
+
+def structure_facts(g):
+    """What a captured graph records about its origin and module structure."""
+    meta = g["capture"]
+    modes = meta.get("modes") or [MODES[meta.get("training", True)]]
+    kinds = {x["id"]: x["kind"] for x in meta.get("inputs", [])}
+    named = next((n for n in meta.get("output_names", []) if not n["path"]), None)
+    facts = [f"method:{meta['method']}", "modes:" + ",".join(modes)]
+    facts += [
+        f"input:{x['id']}:{kinds.get(x['id'], 'positional')}" for x in g["inputs"]
+    ]
+    facts.append(
+        "output:%s:%s:%s"
+        % (
+            elixir("infer", g)["result"]["kind"],
+            ",".join(named["fields"]) if named else "",
+            named["kind"] if named else "plain",
+        )
+    )
+    if len(modes) == 2:
+        arms = g["ops"][-1]["regions"]
+        roots = {"eval": arms["false"]["ops"], "training": arms["true"]["ops"]}
+    else:
+        roots = {modes[0]: g["ops"]}
+    unlocated = []
+    projected = {x["id"] for x in g["inputs"]}
+
+    def walk(mode, ops, path):
+        facts.append(f"{mode}:{path}:{','.join(op['op'] for op in ops)}")
+        for op in ops:
+            if op["op"] == "getitem" and op["args"][0].get("ref") in projected:
+                # A component of a structured graph input, not an operator.
+                projected.add(op["id"])
+            elif op["op"] != "call" and not ("module" in op and op.get("source")):
+                unlocated.append(op["id"])
+        for op in ops:
+            if op["op"] == "call":
+                walk(mode, op["regions"]["body"]["ops"], op.get("module", "?"))
+
+    for mode in modes:
+        walk(mode, roots[mode], ".")
+    facts.append("unlocated:" + ",".join(unlocated))
+    return facts
+
+
+def captured_structure(model):
+    with torch.random.fork_rng():
+        torch.manual_seed(91)
+        module, args, kwargs = capture_fixture(model)
+        g = capture(module, args, method="core_aten", kwargs=kwargs)
+        return D.Observation(tensors=[], facts=structure_facts(g))
+
+
+def registered_operation(module):
+    """The registry operation a layer class stands for."""
+    cls = type(module).__name__
+    for operation, rule in REGISTRY.items():
+        if cls in rule["imports"]:
+            return operation
+    return cls.lower() if cls.lower() in REGISTRY else "unregistered:" + cls
+
+
+def leaf_count(value):
+    if isinstance(value, (tuple, list)):
+        return sum(leaf_count(v) for v in value)
+    if isinstance(value, dict):
+        return sum(leaf_count(v) for v in value.values())
+    return 1
+
+
+def module_structure(model):
+    """The same facts, derived from the PyTorch module without capturing it."""
+    with torch.random.fork_rng():
+        torch.manual_seed(91)
+        module, args, kwargs = capture_fixture(model)
+        own = module.training
+
+        def run(mode):
+            m = copy.deepcopy(module)
+            if mode != own:
+                m.train(mode)
+            before = {k: v.clone() for k, v in m.named_buffers()}
+            order = []
+            for path, child in m.named_modules():
+                if path:
+                    child.register_forward_pre_hook(
+                        lambda _m, _a, path=path: order.append(path)
+                    )
+            with torch.no_grad():
+                out = m(*args, **kwargs)
+            writes = any(not torch.equal(v, before[k]) for k, v in m.named_buffers())
+            return m, out, order, writes
+
+        runs = {own: run(own)}
+        other = run(not own)
+        if not other[3]:
+            runs[not own] = other
+        facts = ["method:core_aten", "modes:" + ",".join(MODES[m] for m in sorted(runs))]
+        bound = inspect.signature(module.forward).bind(*args, **kwargs)
+        facts += [
+            f"input:{key}:{'keyword' if key in kwargs else 'positional'}"
+            for key in bound.arguments
+        ]
+        out = runs[own][1]
+        if dataclasses.is_dataclass(out):
+            fields = [f.name for f in dataclasses.fields(out)]
+            facts.append(f"output:dict:{','.join(fields)}:dataclass")
+        elif isinstance(out, tuple) and hasattr(out, "_fields"):
+            facts.append(f"output:tuple:{','.join(out._fields)}:namedtuple")
+        else:
+            kind = (
+                "tensor"
+                if isinstance(out, torch.Tensor)
+                else "dict"
+                if isinstance(out, dict)
+                else "tuple"
+            )
+            facts.append(f"output:{kind}::plain")
+        structured = sum(
+            leaf_count(v)
+            for v in bound.arguments.values()
+            if not isinstance(v, torch.Tensor)
+        )
+        for mode in sorted(runs):
+            m, _out, order, _writes = runs[mode]
+
+            def region(index):
+                """Facts of the module call at ``index`` and of the calls inside it."""
+                path = order[index]
+                index += 1
+                calls = 0
+                inner = []
+                while index < len(order) and order[index].startswith(path + "."):
+                    calls += 1
+                    nested, index = region(index)
+                    inner += nested
+                operations = (
+                    ["call"] * calls
+                    if calls
+                    else [registered_operation(m.get_submodule(path))]
+                )
+                return [f"{MODES[mode]}:{path}:{','.join(operations)}"] + inner, index
+
+            top = 0
+            index = 0
+            below = []
+            while index < len(order):
+                top += 1
+                nested, index = region(index)
+                below += nested
+            root = ["getitem"] * structured + ["call"] * top
+            facts.append(f"{MODES[mode]}:.:{','.join(root)}")
+            facts += below
+        facts.append("unlocated:")
+        return D.Observation(tensors=[], facts=facts)
+
+
+def defective_structure(defect, model):
+    """Capture ``model`` with one deliberate defect in method core_aten."""
+    kind = name(defect)
+    kept = core_aten.kept_operators
+    context = {
+        "DecomposeLibraryLayer": lambda: patch.object(
+            core_aten,
+            "kept_operators",
+            lambda: [op for op in kept() if "_cell." not in str(op)],
+        ),
+        "FlattenModuleRegions": lambda: patch.object(
+            core_aten, "module_calls", lambda node: ()
+        ),
+        "DropRecordedNames": lambda: patch.object(
+            core_aten, "output_names", lambda spec: []
+        ),
+        "FallBackToExport": lambda: patch.dict(
+            METHODS, {"core_aten": METHODS["export"]}
+        ),
+        "SkipOtherMode": lambda: patch.object(
+            core_aten, "capture_modes", lambda own: [own]
+        ),
+    }[kind]()
+    with context:
+        return captured_structure(model)
 
 
 def shape_request(case):

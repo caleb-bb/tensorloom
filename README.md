@@ -7,7 +7,8 @@ title: Executable Elixir–PyTorch graph compiler
 
 Tensorloom builds and checks computation graphs in Elixir, exchanges them as
 JSON, and compiles them into ordinary PyTorch modules. It can also capture
-supported PyTorch models through FX or export. Executable LawSpec contracts
+supported PyTorch models through FX, export or core-ATen capture. Executable
+LawSpec contracts
 check shapes, graph transformations, numerical results, gradients and state.
 See ref:DEC-compiler and ref:DEC-build-artifacts.
 
@@ -99,7 +100,7 @@ mix test
 
 Verification checks definitions, regenerates and executes both LawSpec components,
 then lists Canon review status and runs Canon validation directly. The supported
-profile currently has 244 Elixir LawSpec cases and 486 Python cases; `mix test` also runs the authored
+profile currently has 244 Elixir LawSpec cases and 673 Python cases; `mix test` also runs the authored
 ExUnit tests. Reports are written to ignored `artifacts/` and `.lawspec/` folders.
 Verification runs fresh tests by default. `npm run verify -- --cached` lets
 LawSpec reuse current evidence; changed inputs still require execution.
@@ -143,7 +144,7 @@ from tensorloom import capture, compile_graph, export_graph
 
 model = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.ReLU()).double()
 x = torch.randn(2, 3, dtype=torch.float64)
-graph = capture(model, (x,), method="fx")  # explicit alternative: "export"
+graph = capture(model, (x,), method="fx")  # explicit alternatives: "export", "core_aten"
 generated = compile_graph(graph, lowering="expanded")  # or "native"
 torch.testing.assert_close(generated(x), model(x))
 export_graph(graph, (x,), "artifacts/model.pt2", dynamic_shapes=(
@@ -155,6 +156,14 @@ loaded = torch.export.load("artifacts/model.pt2").module()
 `expand/1`, `collapse/2` and `resolve/2` transform validated graphs.
 `Tensorloom.Builder.sequence/5` composes fixed-length recurrent cells, including
 zero passes. Capture methods never silently fall back to another method.
+
+`method="core_aten"` exports the model without strict mode and lowers it to
+core ATen operators, keeping the layers the registry has as library operations
+whole. It captures eval and training mode together, groups operations into
+nested regions by the module they came from, and accepts keyword inputs through
+`capture(model, args, method="core_aten", kwargs={...})`. Non-strict export runs
+the model's Python once, so Python side effects are fixed at capture. See
+ref:DEC-core-aten-capture.
 
 The first numerical profile is dense CPU tensors with Float32, Float64, Int64
 and Bool, with fixed rank. See [the notation](graph_notation.txt) and

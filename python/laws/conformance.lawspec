@@ -189,8 +189,11 @@ type CoreAtenCase is one of
 end type
 
 -- Models whose captured structure is checked. Every leaf module is a layer
--- class that a registry library op imports, so the PyTorch module tree alone
--- says which op each module region must hold.
+-- class the registry names: a library op imports it, or it is an activation
+-- whose operation has the class's lower-cased name (ReLU in the Mlp kernel).
+-- So the PyTorch module tree alone says which op each module region must
+-- hold. A structured input adds one getitem to the root region for each of
+-- its components.
 --   NestedBlocks      a block of Linear then LayerNorm, then a Linear head
 --   KeywordInput      an RNNCell whose hidden state is passed by keyword
 --   DataclassOutput   two Linear layers returned as a dataclass

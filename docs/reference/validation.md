@@ -6,12 +6,13 @@ title: Automated validation and review status
 # Automated validation and review status
 
 Validation date: 2026-10-26, for the fresh-checkout reproduction below. The
-LawSpec case counts were updated on 2026-12-02 for TL-52. Toolchain: Python 3.13.15, PyTorch 2.14.1,
+LawSpec case counts were updated on 2026-12-02 for TL-52 and on 2026-12-03 for
+TL-27. Toolchain: Python 3.13.15, PyTorch 2.14.1,
 pytest 8.4.2, Hypothesis 6.170.12, Elixir 1.20.4, Erlang/OTP 29 and StreamData
 1.4.0. Generation uses the published LawSpec 0.31.0 npm release;
 `package-lock.json` fixes its dependencies and integrity hashes. No sibling
-checkout is required. See ref:DEC-compiler, ref:DEC-law-owned-conformance and
-ref:DEC-build-artifacts.
+checkout is required. See ref:DEC-compiler, ref:DEC-law-owned-conformance,
+ref:DEC-build-artifacts and ref:DEC-core-aten-capture.
 
 Run `npm run verify` after setup in README.md. This checks definitions,
 generates and runs both independently built LawSpec components, then runs
@@ -34,19 +35,33 @@ compiler-owned files are excluded from the Git index. Local ownership metadata
 is recreated alongside ignored outputs rather than tracked separately.
 
 The Python suite is generated from `python/laws/conformance.lawspec` and the
-shared `laws/tolerance.lawspec`. The fresh LawSpec CLI run on 2026-12-02 passed
-all 486 native cases, 432 for conformance and 54 for tolerance:
+shared `laws/tolerance.lawspec`. The fresh LawSpec CLI run on 2026-12-03 passed
+all 673 native cases, 619 for conformance and 54 for tolerance. LawSpec ran the
+two units as separate pytest invocations with one report each;
+`artifacts/verification-summary.json` counts only the newest report, so it
+shows 619 for this component:
 
-- 114 finite execution cases covering the former numerical, gradient, state,
+- 193 finite execution cases. 114 cover the former numerical, gradient, state,
   identity, train/eval, capture, rewrite, control-flow and saved-export matrix.
+  The other 79 run every model that is captured from a PyTorch module, in eval
+  mode or without buffer mutation, through capture method `core_aten`, and
+  include three models that method must refuse (ref:DEC-core-aten-capture).
 - Four finite mutation cases. Checked comparison must reject reversed masks,
   duplicated shared parameters, biased running variance and both-branch execution.
 - 162 independently known shape/dtype examples: the former 156 inputs plus six
   empty/nonempty Bool-matmul regressions exposed during migration.
 - 31 shape boundary cases, one bounded Hypothesis property and one replay slot.
-- 119 coverage cases. Each of the 114 execution cases and four mutation cases
+- 198 coverage cases. Each of the 193 execution cases and four mutation cases
   is judged under a tolerance-table row that exists, and a comparison at a
   level without rows is rejected.
+- 29 capture-structure cases. For 18 models, the method, modes, input and
+  output names, module regions and whole library layers that `core_aten`
+  records agree with facts derived from the PyTorch module without capturing
+  it; one known-answer row fixes the nested model's facts. Five deliberate
+  capture defects each pass their witness without the defect and are rejected
+  with it: a library layer lowered to primitives, flattened module regions,
+  dropped output names, the export method run in place of `core_aten`, and
+  only one mode captured.
 - 54 tolerance cases from `laws/tolerance.lawspec`. The table's tolerances are
   nonnegative. Every value is close to itself under every row. Closeness is
   measured against the reference and is not symmetric. A finite value is never
