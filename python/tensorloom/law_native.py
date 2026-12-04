@@ -718,6 +718,115 @@ class ModeDependent(nn.Module):
         return self.train_path(x) if self.training else self.eval_path(x)
 
 
+class StructuredInput(nn.Module):
+    """A tuple input beside an input named like one of its components."""
+
+    def __init__(self):
+        super().__init__()
+        self.layer = nn.Linear(3, 3)
+
+    def forward(self, x, x_0):
+        return self.layer(x[0]) + self.layer(x[1]) + x_0
+
+
+class NestedConditional(nn.Module):
+    def forward(self, p, q, x):
+        def inner(q, a):
+            return torch.cond(q, lambda b: b * 2, lambda b: b - 1, (a,))
+
+        return torch.cond(p, inner, lambda q, a: a + 1, (q, x))
+
+
+class DictionaryInput(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layer = nn.Linear(3, 3)
+
+    def forward(self, d):
+        return self.layer(d["a"])
+
+
+class NormActivation(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.norm = nn.BatchNorm2d(3)
+        self.act = nn.ReLU()
+
+    def forward(self, x):
+        return self.act(self.norm(x))
+
+
+class PassThrough(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layer = nn.Linear(3, 3)
+
+    def forward(self, x, y):
+        return self.layer(x), y
+
+
+class WritesInput(nn.Module):
+    def forward(self, x):
+        x.add_(1)
+        return x * 2
+
+
+class WritesInputInTraining(nn.Module):
+    def forward(self, x):
+        if self.training:
+            x.add_(1)
+        return x * 2
+
+
+def core_shape_case(family, mode, actual, rec):
+    """Models whose shape the mirrored conformance cases do not reach."""
+    double = torch.float64
+
+    def build(original, args, **options):
+        if not actual:
+            return original, None
+        g = capture(original, args, method="core_aten", **options)
+        return compiled(g, mode), g
+
+    if family == "CoreStructuredInput":
+        a, b, c = (torch.randn(2, 3, dtype=double, requires_grad=True) for _ in "abc")
+        model, _g = build(StructuredInput().double(), ((a, b), c))
+        snapshot(rec, model, ((a, b), c))
+    elif family == "CoreNestedConditional":
+        x = torch.randn(2, 3)
+        model, _g = build(
+            NestedConditional(), (torch.tensor(True), torch.tensor(False), x)
+        )
+        for p in (False, True):
+            for q in (False, True):
+                rec.add(f"branch{p}{q}", model(torch.tensor(p), torch.tensor(q), x))
+    elif family == "CoreDynamicStructured":
+        dynamic = ({"a": {0: torch.export.Dim("batch", min=1, max=8)}},)
+        model, g = build(
+            DictionaryInput().double().eval(),
+            ({"a": torch.randn(2, 3, dtype=double)},),
+            dynamic_shapes=dynamic,
+        )
+        rec.add("constraints_present", bool(g["constraints"]) if actual else True)
+        for batch in (1, 4, 8):
+            rec.add(f"batch{batch}", model({"a": torch.randn(batch, 3, dtype=double)}))
+        invalid = {"a": torch.randn(9, 3, dtype=double)}
+        rec.add(
+            "bound_violation",
+            error_code(lambda: model(invalid)) if actual else "symbolic-guard",
+        )
+    elif family == "CoreNormActivation":
+        x = torch.randn(2, 3, 4, 5, dtype=double, requires_grad=True)
+        model, _g = build(NormActivation().double().eval(), (x,))
+        snapshot(rec, model, (x,))
+    else:
+        x = torch.randn(2, 3, dtype=double, requires_grad=True)
+        y = torch.randn(2, 3, dtype=double)
+        model, _g = build(PassThrough().double(), (x, y))
+        out = snapshot(rec, model, (x, y))
+        rec.add("returned_input_alias", out[1] is y)
+
+
 CORE_EXPANSIONS = {
     "CapturedLinear": D.LinearExpansion,
     "CapturedSoftmax": D.SoftmaxExpansion,
@@ -749,6 +858,16 @@ def core_aten_case(case, actual, rec, defect=None):
         model.eval()
         snapshot(rec, model, (x,), label="eval")
         return rec.result()
+    if family in (
+        "CoreStructuredInput",
+        "CoreNestedConditional",
+        "CoreDynamicStructured",
+        "CoreNormActivation",
+        "CorePassThrough",
+    ):
+        mode = "native" if name(value) == "Native" else "expanded"
+        core_shape_case(family, mode, actual, rec)
+        return rec.result()
     lowering = None
     if family == "CoreFrozen":
         mirrored, lowering = D.FrozenState(), value
@@ -776,25 +895,33 @@ def core_aten_case(case, actual, rec, defect=None):
 
 def core_rejection(value, actual, rec):
     kind = name(value)
-    if not actual:
+    writes_input = kind in ("CoreInputMutation", "CoreInputMutationOtherMode")
+    if kind == "CoreMutatingTraining":
+        model = Unary(nn.BatchNorm2d(3)).double()
+        x = torch.randn(2, 3, 4, 5, dtype=torch.float64)
+    elif kind == "CoreInputMutation":
+        model, x = WritesInput(), torch.zeros(2)
+    elif kind == "CoreInputMutationOtherMode":
+        model, x = WritesInputInTraining().eval(), torch.zeros(2)
+    else:
+        model = DataDependent() if kind == "CoreDynamicControl" else Unregistered()
+        x = torch.ones(2)
+    if actual:
+        rec.add(
+            "diagnostic", error_code(lambda: capture(model, (x,), method="core_aten"))
+        )
+    else:
         rec.add(
             "diagnostic",
             {
                 "CoreDynamicControl": "capture-failed",
                 "CoreUnknownOperator": "unsupported-operation",
-                "CoreMutatingTraining": "unsupported-mutation",
-            }[kind],
+            }.get(kind, "unsupported-mutation"),
         )
-        return
-    if kind == "CoreMutatingTraining":
-        model = Unary(nn.BatchNorm2d(3)).double()
-        x = torch.randn(2, 3, 4, 5, dtype=torch.float64)
-    else:
-        model = DataDependent() if kind == "CoreDynamicControl" else Unregistered()
-        x = torch.ones(2)
-    rec.add(
-        "diagnostic", error_code(lambda: capture(model, (x,), method="core_aten"))
-    )
+    if writes_input:
+        # The caller's example after the refused capture. The reference never
+        # runs the model, so its example is as it was made.
+        rec.add("example", x)
 
 
 def export_case(case, actual, mode, rec, method=None):

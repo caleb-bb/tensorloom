@@ -651,6 +651,18 @@
 "law_domain"
 "CoreMutatingTraining"]
 :style "unit"
+:fields []}
+{:constructor "CoreInputMutation"
+:native ["tensorloom"
+"law_domain"
+"CoreInputMutation"]
+:style "unit"
+:fields []}
+{:constructor "CoreInputMutationOtherMode"
+:native ["tensorloom"
+"law_domain"
+"CoreInputMutationOtherMode"]
+:style "unit"
 :fields []}]}
 {:type "tensorloom_contracts.conformance::type::CoreAtenCase"
 :native ["tensorloom"
@@ -737,6 +749,41 @@
 :native ["tensorloom"
 "law_domain"
 "CoreModes"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreStructuredInput"
+:native ["tensorloom"
+"law_domain"
+"CoreStructuredInput"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreNestedConditional"
+:native ["tensorloom"
+"law_domain"
+"CoreNestedConditional"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreDynamicStructured"
+:native ["tensorloom"
+"law_domain"
+"CoreDynamicStructured"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreNormActivation"
+:native ["tensorloom"
+"law_domain"
+"CoreNormActivation"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CorePassThrough"
+:native ["tensorloom"
+"law_domain"
+"CorePassThrough"]
 :style "variant"
 :fields [{:field "value"
 :native "value"}]}

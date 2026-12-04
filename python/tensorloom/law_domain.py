@@ -325,6 +325,12 @@ CoreUnknownOperator = make_dataclass(
 CoreMutatingTraining = make_dataclass(
     "CoreMutatingTraining", [], bases=(CoreRejection,), frozen=True
 )
+CoreInputMutation = make_dataclass(
+    "CoreInputMutation", [], bases=(CoreRejection,), frozen=True
+)
+CoreInputMutationOtherMode = make_dataclass(
+    "CoreInputMutationOtherMode", [], bases=(CoreRejection,), frozen=True
+)
 
 class CoreAtenCase:
     pass
@@ -365,6 +371,21 @@ CoreExpanded = make_dataclass(
 )
 CoreModes = make_dataclass(
     "CoreModes", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreStructuredInput = make_dataclass(
+    "CoreStructuredInput", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreNestedConditional = make_dataclass(
+    "CoreNestedConditional", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreDynamicStructured = make_dataclass(
+    "CoreDynamicStructured", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CoreNormActivation = make_dataclass(
+    "CoreNormActivation", [("value", object)], bases=(CoreAtenCase,), frozen=True
+)
+CorePassThrough = make_dataclass(
+    "CorePassThrough", [("value", object)], bases=(CoreAtenCase,), frozen=True
 )
 CoreRejected = make_dataclass(
     "CoreRejected", [("value", object)], bases=(CoreAtenCase,), frozen=True

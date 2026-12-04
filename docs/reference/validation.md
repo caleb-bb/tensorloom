@@ -36,22 +36,26 @@ is recreated alongside ignored outputs rather than tracked separately.
 
 The Python suite is generated from `python/laws/conformance.lawspec` and the
 shared `laws/tolerance.lawspec`. The fresh LawSpec CLI run on 2026-12-03 passed
-all 673 native cases, 619 for conformance and 54 for tolerance. LawSpec ran the
+all 697 native cases, 643 for conformance and 54 for tolerance. LawSpec ran the
 two units as separate pytest invocations with one report each;
 `artifacts/verification-summary.json` counts only the newest report, so it
-shows 619 for this component:
+shows 643 for this component:
 
-- 193 finite execution cases. 114 cover the former numerical, gradient, state,
+- 205 finite execution cases. 114 cover the former numerical, gradient, state,
   identity, train/eval, capture, rewrite, control-flow and saved-export matrix.
-  The other 79 run every model that is captured from a PyTorch module, in eval
-  mode or without buffer mutation, through capture method `core_aten`, and
-  include three models that method must refuse (ref:DEC-core-aten-capture).
+  The other 91 are for capture method `core_aten` (ref:DEC-core-aten-capture).
+  They run every model that is captured from a PyTorch module, in eval mode or
+  without buffer mutation, through it. They add a tuple input beside an input
+  named like one of its components, a nested conditional, a dictionary input
+  with a dynamic batch, BatchNorm feeding another module, and an input
+  returned unchanged. Five models must be refused; for the two that write
+  their input, the caller's example must be unchanged afterwards.
 - Four finite mutation cases. Checked comparison must reject reversed masks,
   duplicated shared parameters, biased running variance and both-branch execution.
 - 162 independently known shape/dtype examples: the former 156 inputs plus six
   empty/nonempty Bool-matmul regressions exposed during migration.
 - 31 shape boundary cases, one bounded Hypothesis property and one replay slot.
-- 198 coverage cases. Each of the 193 execution cases and four mutation cases
+- 210 coverage cases. Each of the 205 execution cases and four mutation cases
   is judged under a tolerance-table row that exists, and a comparison at a
   level without rows is rejected.
 - 29 capture-structure cases. For 18 models, the method, modes, input and

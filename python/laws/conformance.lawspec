@@ -155,12 +155,16 @@ type CoreExpansionCase is a record{
 end type
 
 -- Models that capture method core_aten must refuse: control flow on a tensor
--- value, an operator the registry does not import, and a training-mode module
--- whose graph writes a buffer (TL-36).
+-- value, an operator the registry does not import, a training-mode module
+-- whose graph writes a buffer (TL-36), a module that writes its input, and an
+-- eval-mode module that writes its input only in training mode. The last two
+-- also observe the caller's example tensor after the refusal.
 type CoreRejection is one of
   | CoreDynamicControl
   | CoreUnknownOperator
   | CoreMutatingTraining
+  | CoreInputMutation
+  | CoreInputMutationOtherMode
 end type
 
 -- Every conformance model that is captured from a PyTorch module, in eval mode
@@ -171,7 +175,14 @@ end type
 -- CapturedConditional, ImportedExecution and ExpandedExecution. CoreModes is
 -- new: one module whose forward differs between training and eval, observed
 -- in both. BatchState and the BatchNorm expansion write buffers in training
--- mode and belong to TL-36.
+-- mode and belong to TL-36. Five more are new, each a shape of model the
+-- cases above do not reach:
+--   CoreStructuredInput    a tuple input beside an input named like one of
+--                          its components
+--   CoreNestedConditional  a torch.cond inside a torch.cond
+--   CoreDynamicStructured  a dictionary input with a declared dynamic batch
+--   CoreNormActivation     eval BatchNorm feeding ReLU in another module
+--   CorePassThrough        an input returned unchanged beside a computed value
 type CoreAtenCase is one of
   | CoreModule of type KernelCase
   | CoreShared of type SharedCase
@@ -185,6 +196,11 @@ type CoreAtenCase is one of
   | CoreImported of type ImportCase
   | CoreExpanded of type CoreExpansionCase
   | CoreModes of type Lowering
+  | CoreStructuredInput of type Lowering
+  | CoreNestedConditional of type Lowering
+  | CoreDynamicStructured of type Lowering
+  | CoreNormActivation of type Lowering
+  | CorePassThrough of type Lowering
   | CoreRejected of type CoreRejection
 end type
 
@@ -326,6 +342,11 @@ function coreAtenLowering (case of type CoreAtenCase) -> Lowering is
     when CoreImported c then c.lowering
     when CoreExpanded c then c.lowering
     when CoreModes l then l
+    when CoreStructuredInput l then l
+    when CoreNestedConditional l then l
+    when CoreDynamicStructured l then l
+    when CoreNormActivation l then l
+    when CorePassThrough l then l
     when CoreRejected r then Expanded
   end case
 end function

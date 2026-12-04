@@ -174,6 +174,7 @@ class _Mode:
         self.projections = {}  # getitem node -> (tuple-valued node, index)
         self.materialised = set()
         self.values = {}  # value id -> example value, for region input types
+        self.components = {}  # structured input id -> (kind, [(key, component id)])
         self.types = {}
         self.result = None
         self._convert(inputs)
@@ -182,7 +183,17 @@ class _Mode:
 
     def type_of(self, ident):
         if ident not in self.types:
-            self.types[ident] = value_type(_plain(self.values[ident]))
+            if ident in self.components:
+                # Built from the exported components, which carry the declared
+                # dynamic dimensions; the example holds only concrete sizes.
+                kind, children = self.components[ident]
+                items = [(key, self.type_of(child)) for key, child in children]
+                self.types[ident] = dict(
+                    kind=kind,
+                    items=dict(items) if kind == "dict" else [t for _, t in items],
+                )
+            else:
+                self.types[ident] = value_type(_plain(self.values[ident]))
         return self.types[ident]
 
     def ref(self, node):
@@ -241,16 +252,7 @@ class _Mode:
 
     def _convert(self, inputs):
         program = self.program
-        signature_ = program.graph_signature
-        mutations = [s for s in signature_.output_specs if s.kind.name != "USER_OUTPUT"]
-        if mutations:
-            raise Diagnostic(
-                "unsupported-mutation",
-                "core_aten: the graph writes "
-                + ", ".join(str(s.target) for s in mutations)
-                + "; buffer and input mutation need TL-36",
-            )
-        specs = {s.arg.name: s for s in signature_.input_specs}
+        specs = {s.arg.name: s for s in program.graph_signature.input_specs}
         leaves = self._input_leaves(inputs)
         lookup = {
             mapping: name
@@ -290,14 +292,18 @@ class _Mode:
         def walk(ident, example, reference):
             self.values[ident] = example
             if isinstance(example, (tuple, list)):
-                children = enumerate(example)
+                kind, children = "tuple", list(enumerate(example))
             elif isinstance(example, dict):
-                children = example.items()
+                kind, children = "dict", list(example.items())
             else:
                 leaves.append((ident, reference))
                 return
+            self.components[ident] = (kind, [])
             for key, child in children:
-                name = f"{ident}_{key}"
+                # Brackets occur in no graph input ID and no exported node
+                # name, and the key's repr keeps distinct paths distinct.
+                name = f"{ident}[{key!r}]"
+                self.components[ident][1].append((key, name))
                 walk(
                     name,
                     child,
@@ -394,6 +400,8 @@ class _Mode:
             # Router IDs must be unambiguous across the whole graph, and this
             # conditional appears once in each mode's arm.
             router = f"{ident}@{self.mode}"
+            for key, region in regions.items():
+                _qualify_routers(region, f"{router}/{key}")
             self.values[router] = node.meta.get("val")
             self.refs[node] = add(
                 router,
@@ -436,6 +444,9 @@ class _Mode:
                 "unsupported-operation", "nonportable keyword argument", ident
             )
         self.refs[node] = add(ident, name, [self.encode(x) for x in args], attrs)
+        if raw in FIRST_OUTPUT:
+            # The library operation returns the first component alone.
+            self.values[ident] = node.meta["val"][0]
 
     def _sequence(self, node, add, cell, attrs):
         ident = node.name
@@ -486,14 +497,15 @@ class _Mode:
         for ident in _refs(self.result):
             consumers.setdefault(ident, []).append(len(flat))
 
-        def free(start, stop):
+        def free(start, stop, result=None):
             defined = {flat[p][1]["id"] for p in range(start, stop)}
             names = []
-            for p in range(start, stop):
-                for arg in flat[p][1]["args"]:
-                    for ident in _refs(arg):
-                        if ident not in defined and ident not in names:
-                            names.append(ident)
+            used = [arg for p in range(start, stop) for arg in flat[p][1]["args"]]
+            # A value may reach the result without passing through an operation.
+            for value in used + ([result] if result else []):
+                for ident in _refs(value):
+                    if ident not in defined and ident not in names:
+                        names.append(ident)
             return names
 
         def build(start, stop, depth):
@@ -560,7 +572,47 @@ class _Mode:
                 ]
             return ops
 
-        return build(0, len(flat), 0), free(0, len(flat))
+        return build(0, len(flat), 0), free(0, len(flat), self.result)
+
+
+def _qualify_routers(region, prefix):
+    """Give every router nested in ``region`` an ID no other region repeats."""
+    renamed = {}
+    for op in region["ops"]:
+        op["args"] = [_renamed(arg, renamed) for arg in op["args"]]
+        if op["op"] in ("branch", "loop"):
+            ident = f"{prefix}/{op['id']}"
+            renamed[op["id"]] = ident
+            op["id"] = ident
+            for key, nested in op["regions"].items():
+                _qualify_routers(nested, f"{ident}/{key}")
+    region["result"] = _renamed(region["result"], renamed)
+
+
+def _renamed(value, names):
+    if "ref" in value:
+        return {"ref": names.get(value["ref"], value["ref"])}
+    if "tuple" in value:
+        return {"tuple": [_renamed(v, names) for v in value["tuple"]]}
+    if "dict" in value:
+        return {"dict": {k: _renamed(v, names) for k, v in value["dict"].items()}}
+    return value
+
+
+def _isolated(value, copies):
+    """A copy of an input structure; tensors that alias still alias."""
+    if isinstance(value, torch.Tensor):
+        if id(value) not in copies:
+            copies[id(value)] = value.detach().clone()
+        return copies[id(value)]
+    if isinstance(value, dict):
+        return {k: _isolated(v, copies) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        items = [_isolated(v, copies) for v in value]
+        if hasattr(value, "_fields"):
+            return type(value)(*items)
+        return type(value)(items)
+    return value
 
 
 def _plain(value):
@@ -585,7 +637,9 @@ def capture_core_aten(module, examples, kwargs, dynamic_shapes):
     kwargs = dict(kwargs or {})
     own = module.training
     with torch.random.fork_rng(), torch.no_grad():
-        _register_dataclasses(copy.deepcopy(module)(*examples, **kwargs))
+        # This run may write its inputs. The caller's examples stay untouched.
+        probe_args, probe_kwargs = _isolated((examples, kwargs), {})
+        _register_dataclasses(copy.deepcopy(module)(*probe_args, **probe_kwargs))
     inputs = _bound_inputs(module, examples, kwargs)
     graph = dict(
         version=1,
@@ -599,16 +653,22 @@ def capture_core_aten(module, examples, kwargs, dynamic_shapes):
     modes = {}
     for mode in capture_modes(own):
         model = copy.deepcopy(module).train(mode) if mode != own else module
-        try:
-            program = _export(copy.deepcopy(model), examples, kwargs, dynamic_shapes)
-            modes[mode] = _Mode(
-                program, inputs, state, params, buffers, mode, mode == own
-            )
-        except Diagnostic as diagnostic:
+        program = _export(copy.deepcopy(model), examples, kwargs, dynamic_shapes)
+        writes = [
+            s for s in program.graph_signature.output_specs if s.kind.name != "USER_OUTPUT"
+        ]
+        if writes:
             # Until TL-36 the other mode may write buffers; the module's own
-            # mode is then captured alone. Nothing else is tolerated.
-            if mode == own or diagnostic.code != "unsupported-mutation":
-                raise
+            # mode is then captured alone. No other write is tolerated.
+            if mode != own and all(s.kind.name == "BUFFER_MUTATION" for s in writes):
+                continue
+            raise Diagnostic(
+                "unsupported-mutation",
+                f"core_aten: the {MODE_NAMES[mode]} graph writes "
+                + ", ".join(f"{s.target} ({s.kind.name.lower()})" for s in writes)
+                + "; buffer and input mutation need TL-36",
+            )
+        modes[mode] = _Mode(program, inputs, state, params, buffers, mode, mode == own)
     first = modes[own]
     graph["inputs"] = [dict(id=i, type=first.type_of(i)) for i, _kind, _ in inputs]
     graph["capture"]["modes"] = [MODE_NAMES[m] for m in sorted(modes)]

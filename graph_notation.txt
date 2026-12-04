@@ -171,13 +171,15 @@ Unsupported mutation or operators are reported instead of being guessed or
 dropped.
 
 core_aten exports without strict mode, so the module's Python runs once and its
-side effects are fixed at capture. Operators the registry imports for its
+side effects are fixed at capture. Capture never modifies the caller's example
+inputs, even when it refuses a model that writes them. Operators the registry imports for its
 library operations stay whole; primitives are never matched back into layers.
 Operations are grouped into nested call regions by originating module, and each
 keeps its module path and stack trace. Eval and training mode are captured
 separately and joined under a branch on the training primitive. Until buffer
 mutation is captured, a module whose other mode writes a buffer is captured in
-its own mode alone, and the graph records which. A keyword input is a graph
+its own mode alone, and the graph records which. A graph that writes an input
+is refused in either mode. A keyword input is a graph
 input named by its keyword. A dataclass result is a dictionary keyed by field
 name and a named-tuple result is a tuple; the field names are recorded.
 
