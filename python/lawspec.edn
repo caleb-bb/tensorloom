@@ -571,6 +571,318 @@
 :native "tensors"}
 {:field "facts"
 :native "facts"}]}]}
+{:type "tensorloom_contracts.conformance::type::CapturedExpansion"
+:native ["tensorloom"
+"law_domain"
+"CapturedExpansion"]
+:constructors [{:constructor "CapturedLinear"
+:native ["tensorloom"
+"law_domain"
+"CapturedLinear"]
+:style "unit"
+:fields []}
+{:constructor "CapturedSoftmax"
+:native ["tensorloom"
+"law_domain"
+"CapturedSoftmax"]
+:style "unit"
+:fields []}
+{:constructor "CapturedEmptySoftmax"
+:native ["tensorloom"
+"law_domain"
+"CapturedEmptySoftmax"]
+:style "unit"
+:fields []}
+{:constructor "CapturedConv"
+:native ["tensorloom"
+"law_domain"
+"CapturedConv"]
+:style "unit"
+:fields []}
+{:constructor "CapturedMaxPool"
+:native ["tensorloom"
+"law_domain"
+"CapturedMaxPool"]
+:style "unit"
+:fields []}
+{:constructor "CapturedAvgPool"
+:native ["tensorloom"
+"law_domain"
+"CapturedAvgPool"]
+:style "unit"
+:fields []}
+{:constructor "CapturedLayerNorm"
+:native ["tensorloom"
+"law_domain"
+"CapturedLayerNorm"]
+:style "unit"
+:fields []}]}
+{:type "tensorloom_contracts.conformance::type::CoreExpansionCase"
+:native ["tensorloom"
+"law_domain"
+"CoreExpansionCase"]
+:constructors [{:constructor "CoreExpansionCase"
+:native ["tensorloom"
+"law_domain"
+"CoreExpansionCase"]
+:style "record"
+:fields [{:field "expansion"
+:native "expansion"}
+{:field "lowering"
+:native "lowering"}]}]}
+{:type "tensorloom_contracts.conformance::type::CoreRejection"
+:native ["tensorloom"
+"law_domain"
+"CoreRejection"]
+:constructors [{:constructor "CoreDynamicControl"
+:native ["tensorloom"
+"law_domain"
+"CoreDynamicControl"]
+:style "unit"
+:fields []}
+{:constructor "CoreUnknownOperator"
+:native ["tensorloom"
+"law_domain"
+"CoreUnknownOperator"]
+:style "unit"
+:fields []}
+{:constructor "CoreMutatingTraining"
+:native ["tensorloom"
+"law_domain"
+"CoreMutatingTraining"]
+:style "unit"
+:fields []}
+{:constructor "CoreInputMutation"
+:native ["tensorloom"
+"law_domain"
+"CoreInputMutation"]
+:style "unit"
+:fields []}
+{:constructor "CoreInputMutationOtherMode"
+:native ["tensorloom"
+"law_domain"
+"CoreInputMutationOtherMode"]
+:style "unit"
+:fields []}]}
+{:type "tensorloom_contracts.conformance::type::CoreAtenCase"
+:native ["tensorloom"
+"law_domain"
+"CoreAtenCase"]
+:constructors [{:constructor "CoreModule"
+:native ["tensorloom"
+"law_domain"
+"CoreModule"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreShared"
+:native ["tensorloom"
+"law_domain"
+"CoreShared"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreCell"
+:native ["tensorloom"
+"law_domain"
+"CoreCell"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreSequence"
+:native ["tensorloom"
+"law_domain"
+"CoreSequence"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreEmbedding"
+:native ["tensorloom"
+"law_domain"
+"CoreEmbedding"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreFrozen"
+:native ["tensorloom"
+"law_domain"
+"CoreFrozen"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreSaved"
+:native ["tensorloom"
+"law_domain"
+"CoreSaved"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreDynamic"
+:native ["tensorloom"
+"law_domain"
+"CoreDynamic"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreConditional"
+:native ["tensorloom"
+"law_domain"
+"CoreConditional"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreImported"
+:native ["tensorloom"
+"law_domain"
+"CoreImported"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreExpanded"
+:native ["tensorloom"
+"law_domain"
+"CoreExpanded"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreModes"
+:native ["tensorloom"
+"law_domain"
+"CoreModes"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreStructuredInput"
+:native ["tensorloom"
+"law_domain"
+"CoreStructuredInput"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreNestedConditional"
+:native ["tensorloom"
+"law_domain"
+"CoreNestedConditional"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreDynamicStructured"
+:native ["tensorloom"
+"law_domain"
+"CoreDynamicStructured"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreNormActivation"
+:native ["tensorloom"
+"law_domain"
+"CoreNormActivation"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CorePassThrough"
+:native ["tensorloom"
+"law_domain"
+"CorePassThrough"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CoreRejected"
+:native ["tensorloom"
+"law_domain"
+"CoreRejected"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}]}
+{:type "tensorloom_contracts.conformance::type::CaptureModel"
+:native ["tensorloom"
+"law_domain"
+"CaptureModel"]
+:constructors [{:constructor "NestedBlocks"
+:native ["tensorloom"
+"law_domain"
+"NestedBlocks"]
+:style "unit"
+:fields []}
+{:constructor "KeywordInput"
+:native ["tensorloom"
+"law_domain"
+"KeywordInput"]
+:style "unit"
+:fields []}
+{:constructor "DataclassOutput"
+:native ["tensorloom"
+"law_domain"
+"DataclassOutput"]
+:style "unit"
+:fields []}
+{:constructor "NamedTupleOutput"
+:native ["tensorloom"
+"law_domain"
+"NamedTupleOutput"]
+:style "unit"
+:fields []}
+{:constructor "ModeDependent"
+:native ["tensorloom"
+"law_domain"
+"ModeDependent"]
+:style "unit"
+:fields []}
+{:constructor "LayerModel"
+:native ["tensorloom"
+"law_domain"
+"LayerModel"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "CellModel"
+:native ["tensorloom"
+"law_domain"
+"CellModel"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "ImportedModel"
+:native ["tensorloom"
+"law_domain"
+"ImportedModel"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}]}
+{:type "tensorloom_contracts.conformance::type::CaptureDefect"
+:native ["tensorloom"
+"law_domain"
+"CaptureDefect"]
+:constructors [{:constructor "DecomposeLibraryLayer"
+:native ["tensorloom"
+"law_domain"
+"DecomposeLibraryLayer"]
+:style "unit"
+:fields []}
+{:constructor "FlattenModuleRegions"
+:native ["tensorloom"
+"law_domain"
+"FlattenModuleRegions"]
+:style "unit"
+:fields []}
+{:constructor "DropRecordedNames"
+:native ["tensorloom"
+"law_domain"
+"DropRecordedNames"]
+:style "unit"
+:fields []}
+{:constructor "FallBackToExport"
+:native ["tensorloom"
+"law_domain"
+"FallBackToExport"]
+:style "unit"
+:fields []}
+{:constructor "SkipOtherMode"
+:native ["tensorloom"
+"law_domain"
+"SkipOtherMode"]
+:style "unit"
+:fields []}]}
 {:type "tensorloom_contracts.conformance::type::ConformanceCase"
 :native ["tensorloom"
 "law_domain"
@@ -719,7 +1031,14 @@
 "law_domain"
 "FrozenState"]
 :style "unit"
-:fields []}]}]
+:fields []}
+{:constructor "CoreAtenExecution"
+:native ["tensorloom"
+"law_domain"
+"CoreAtenExecution"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}]}]
 :functions [{:declaration "tensorloom_contracts.conformance::observe"
 :native ["tensorloom"
 "law_native"
@@ -743,7 +1062,19 @@
 {:declaration "tensorloom_contracts.conformance::referenceShape"
 :native ["tensorloom"
 "law_native"
-"reference_shape"]}]
+"reference_shape"]}
+{:declaration "tensorloom_contracts.conformance::capturedStructure"
+:native ["tensorloom"
+"law_native"
+"captured_structure"]}
+{:declaration "tensorloom_contracts.conformance::moduleStructure"
+:native ["tensorloom"
+"law_native"
+"module_structure"]}
+{:declaration "tensorloom_contracts.conformance::defectiveStructure"
+:native ["tensorloom"
+"law_native"
+"defective_structure"]}]
 :generators [{:type "tensorloom_contracts.conformance::type::ShapeCase"
 :factory ["tensorloom"
 "law_generators"

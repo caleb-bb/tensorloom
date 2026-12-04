@@ -895,7 +895,11 @@
     "imports": [
       "rnn_cell",
       "RNNCell",
-      "RNN"
+      "RNN",
+      "aten.rnn_tanh_cell.default",
+      "aten.rnn_relu_cell.default",
+      "aten.rnn_tanh.input",
+      "aten.rnn_relu.input"
     ]
   },
   "gru_cell": {
@@ -915,7 +919,9 @@
     "imports": [
       "gru_cell",
       "GRUCell",
-      "GRU"
+      "GRU",
+      "aten.gru_cell.default",
+      "aten.gru.input"
     ]
   },
   "lstm_cell": {
@@ -934,7 +940,9 @@
     "expansion": "gates",
     "imports": [
       "LSTMCell",
-      "LSTM"
+      "LSTM",
+      "aten.lstm_cell.default",
+      "aten.lstm.input"
     ]
   },
   "layer_norm": {
@@ -978,6 +986,7 @@
       "BatchNorm2d",
       "BatchNorm3d",
       "aten.batch_norm.default",
+      "aten._native_batch_norm_legit_no_training.default",
       "torch.nn.functional.batch_norm"
     ]
   },
@@ -1000,7 +1009,8 @@
     "imports": [
       "Dropout",
       "torch.nn.functional.dropout",
-      "aten.dropout.default"
+      "aten.dropout.default",
+      "aten.native_dropout.default"
     ]
   },
   "where": {
