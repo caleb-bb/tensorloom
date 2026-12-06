@@ -1,4 +1,8 @@
-"""Explicit FX/export capture with state identity and source metadata (ref:DEC-import)."""
+"""Explicit capture methods with state identity and source metadata.
+
+FX and strict export are converted here (ref:DEC-import). Method core_aten is in
+core_aten.py (ref:DEC-core-aten-capture) and shares the helpers below.
+"""
 
 import copy
 import torch
@@ -47,8 +51,52 @@ def value_type(v):
     raise Diagnostic("unsupported-type", str(type(v)))
 
 
-def capture(module, examples, method="fx", dynamic_shapes=None):
-    if method not in ("fx", "export"):
+def _capture_fx(model, examples, kwargs, dynamic_shapes):
+    _positional_only("fx", kwargs)
+    tracer = fx.Tracer()
+    tracer.record_stack_traces = True
+    gm = fx.GraphModule(model, tracer.trace(model))
+    from torch.fx.passes.shape_prop import ShapeProp
+
+    snapshot = copy.deepcopy(gm.state_dict())
+    with torch.random.fork_rng():
+        ShapeProp(gm).propagate(*examples)
+    gm.load_state_dict(snapshot)
+    return _convert(gm, model, examples, None)
+
+
+def _capture_export(model, examples, kwargs, dynamic_shapes):
+    _positional_only("export", kwargs)
+    with torch.random.fork_rng():
+        program = torch.export.export(
+            model, tuple(examples), dynamic_shapes=dynamic_shapes, strict=True
+        )
+    return _convert(program.graph_module, model, examples, program)
+
+
+def _capture_core_aten(model, examples, kwargs, dynamic_shapes):
+    from .core_aten import capture_core_aten
+
+    return capture_core_aten(model, examples, kwargs, dynamic_shapes)
+
+
+def _positional_only(method, kwargs):
+    if kwargs:
+        raise Diagnostic(
+            "unsupported-capture", f"{method}: keyword inputs need method core_aten"
+        )
+
+
+# The capture methods. The caller names one; none falls back to another.
+METHODS = {
+    "fx": _capture_fx,
+    "export": _capture_export,
+    "core_aten": _capture_core_aten,
+}
+
+
+def capture(module, examples, method="fx", dynamic_shapes=None, kwargs=None):
+    if method not in METHODS:
         raise Diagnostic("unsupported-capture", method)
     try:
         # Shape propagation and export may run the model. Neither may mutate it.
@@ -57,25 +105,9 @@ def capture(module, examples, method="fx", dynamic_shapes=None):
             for m in module.modules()
         ):
             raise Diagnostic("unsupported-feature", "module hooks are not portable")
-        model = copy.deepcopy(module)
-        if method == "fx":
-            tracer = fx.Tracer()
-            tracer.record_stack_traces = True
-            gm = fx.GraphModule(model, tracer.trace(model))
-            from torch.fx.passes.shape_prop import ShapeProp
-
-            snapshot = copy.deepcopy(gm.state_dict())
-            with torch.random.fork_rng():
-                ShapeProp(gm).propagate(*examples)
-            gm.load_state_dict(snapshot)
-            program = None
-        else:
-            with torch.random.fork_rng():
-                program = torch.export.export(
-                    model, tuple(examples), dynamic_shapes=dynamic_shapes, strict=True
-                )
-            gm = program.graph_module
-        result = _convert(gm, model, examples, program)
+        result = METHODS[method](
+            copy.deepcopy(module), tuple(examples), kwargs, dynamic_shapes
+        )
         elixir("infer", result)
         return result
     except Diagnostic:
@@ -86,19 +118,14 @@ def capture(module, examples, method="fx", dynamic_shapes=None):
         ) from exc
 
 
-def _convert(gm, model, examples, program):
-    graph = dict(
-        version=1,
-        inputs=[],
-        state=[],
-        ops=[],
-        result=None,
-        capture={"method": "export" if program else "fx", "training": model.training},
-    )
+def state_table(model, entries):
+    """Registered state as graph entries; aliases keep object identity.
+
+    Appends every parameter and buffer to ``entries`` and returns the function
+    that binds one more tensor, with the parameter and buffer maps.
+    """
     state_by_name = {}
     identities = {}
-    refs = {}
-    input_index = 0
 
     def state(name, tensor, kind):
         if name in state_by_name:
@@ -118,7 +145,7 @@ def _convert(gm, model, examples, program):
         else:
             entry["data"] = tensor.detach().tolist()
             identities[id(tensor)] = ident
-        graph["state"].append(entry)
+        entries.append(entry)
         state_by_name[name] = ident
         return {"ref": ident}
 
@@ -128,6 +155,295 @@ def _convert(gm, model, examples, program):
         state(name, t, "parameter")
     for name, t in buffers.items():
         state(name, t, "buffer")
+    return state, params, buffers
+
+
+def unroll_sequence(
+    add,
+    state,
+    ident,
+    cell,
+    x,
+    steps,
+    time,
+    initial,
+    zero,
+    weights,
+    attrs,
+    source,
+    nested=True,
+):
+    """One-layer, one-direction recurrence as a fixed chain of cell operations.
+
+    ``initial`` holds one reference per carried value, each shaped
+    (1, batch, hidden), or is None for a zero start. Returns the reference to
+    (sequence, final state), as torch.nn.RNN, GRU and LSTM return it. With
+    ``nested`` false an LSTM's final state is not paired: the result is
+    (sequence, hidden, cell), as the ATen operator returns it.
+    """
+    lstm = cell == "lstm_cell"
+    carried = []
+    for j in range(2 if lstm else 1):
+        if initial is not None:
+            carried.append(
+                add(
+                    ident + f"/initial_select{j}",
+                    "select",
+                    [initial[j]],
+                    {"dim": 0, "index": 0},
+                )
+            )
+        else:
+            carried.append(state(ident + f"/zero{j}", zero(), "constant"))
+    outputs = []
+    for i in range(steps):
+        xx = add(ident + f"/x{i}", "select", [x], {"dim": time, "index": i})
+        result = add(ident + f"/step{i}", cell, [xx] + carried + weights, dict(attrs))
+        if lstm:
+            carried = [
+                add(ident + f"/carry{i}_{j}", "getitem", [result], {"index": j})
+                for j in range(2)
+            ]
+        else:
+            carried = [result]
+        outputs.append(carried[0])
+    sequence = (
+        add(ident + "/sequence", "stack", outputs, {"dim": time})
+        if outputs
+        else add(ident + "/sequence", "empty_sequence", [carried[0]], {"dim": time})
+    )
+    final = [
+        add(ident + f"/final{j}", "stack", [v], {"dim": 0})
+        for j, v in enumerate(carried)
+    ]
+    return add(
+        ident,
+        "tuple",
+        [sequence, {"tuple": final}] if lstm and nested else [sequence] + final,
+        source=source,
+    )
+
+
+def signature(name, raw, args, a, ident):
+    """Normalise one captured call to a registry operation's arguments.
+
+    ``args`` holds FX nodes and literals; ``a`` holds keyword arguments.
+    Returns the operation name, its ordered arguments and its attributes.
+    """
+    if name == "getitem":
+        if isinstance(args[1], int):
+            source_val = args[0].meta.get(
+                "val", args[0].meta.get("tensor_meta")
+            )
+            if isinstance(source_val, torch.Tensor) or hasattr(
+                source_val, "shape"
+            ):
+                name = "select"
+                a = {"dim": 0, "index": args[1]}
+            else:
+                a = {"index": args[1]}
+            args = args[:1]
+        elif isinstance(args[1], str):
+            a = {"index": args[1]}
+            args = args[:1]
+        else:
+            raise Diagnostic(
+                "unsupported-operation",
+                "advanced Python indexing; use select/slice",
+                ident,
+            )
+    elif name == "reshape":
+        a = {
+            "shape": list(args[1])
+            if len(args) == 2 and isinstance(args[1], (list, tuple))
+            else args[1:]
+        }
+        args = args[:1]
+        if any(isinstance(x, fx.Node) for x in a["shape"]):
+            raise Diagnostic(
+                "unsupported-operation",
+                "runtime reshape size expression",
+                ident,
+            )
+    elif name == "transpose":
+        a = {
+            "dim0": args[1] if len(args) > 1 else -2,
+            "dim1": args[2] if len(args) > 2 else -1,
+        }
+        args = args[:1]
+    elif name == "permute":
+        a = {
+            "dims": list(args[1])
+            if isinstance(args[1], (list, tuple))
+            else args[1:]
+        }
+        args = args[:1]
+    elif name in ("cat", "stack"):
+        a = {"dim": args[1] if len(args) > 1 else a.get("dim", 0)}
+        args = list(args[0])
+    elif name in ("sum", "mean", "amax", "amin", "prod", "softmax", "var"):
+        if len(args) > 1:
+            a["dim"] = args[1]
+        if len(args) > 2:
+            a["keepdim"] = args[2]
+        args = args[:1]
+        if a.pop("dtype", None) is not None:
+            raise Diagnostic(
+                "unsupported-operation",
+                "reduction dtype override; use explicit cast",
+                ident,
+            )
+    elif name == "select":
+        a = {"dim": args[1], "index": args[2]}
+        args = args[:1]
+    elif name == "slice":
+        a = {
+            "dim": args[1],
+            "start": args[2],
+            "stop": args[3],
+            "step": args[4] if len(args) > 4 else 1,
+        }
+        args = args[:1]
+    elif name == "linear":
+        if len(args) < 3 and "bias" in a:
+            args.append(a.pop("bias"))
+        args = [x for x in args if x is not None]
+    elif name == "embedding":
+        if raw.startswith("aten."):
+            padding = args[2] if len(args) > 2 else -1
+            a = {
+                "padding_idx": None if padding == -1 else padding,
+                "scale_grad_by_freq": args[3] if len(args) > 3 else False,
+            }
+            if len(args) > 4 and args[4]:
+                raise Diagnostic(
+                    "unsupported-operation", "sparse embedding gradients", ident
+                )
+            args = [args[1], args[0]]
+        else:
+            for key, v in zip(
+                (
+                    "padding_idx",
+                    "max_norm",
+                    "norm_type",
+                    "scale_grad_by_freq",
+                    "sparse",
+                ),
+                args[2:],
+            ):
+                a[key] = v
+            if a.pop("max_norm", None) is not None or a.pop("sparse", False):
+                raise Diagnostic(
+                    "unsupported-operation",
+                    "embedding renorm or sparse gradients",
+                    ident,
+                )
+            a.pop("norm_type", None)
+            args = args[:2]
+    elif name == "batch_norm":
+        if raw.startswith("aten."):
+            x, w, b, rm, rv, *settings = args
+            a = dict(
+                zip(("training", "momentum", "eps", "cudnn_enabled"), settings)
+            )
+            a.pop("cudnn_enabled", None)
+            args = [x, rm, rv] + (
+                [w, b] if w is not None and b is not None else []
+            )
+            if (w is None) != (b is None):
+                raise Diagnostic(
+                    "unsupported-operation", "partial affine BatchNorm", ident
+                )
+        else:
+            for key, v in zip(("training", "momentum", "eps"), args[5:]):
+                a[key] = v
+            args = args[:5]
+            if any(v is None for v in args[1:3]):
+                raise Diagnostic(
+                    "unsupported-operation",
+                    "BatchNorm needs running buffers",
+                    ident,
+                )
+            args = [v for v in args if v is not None]
+    elif name == "dropout":
+        if len(args) > 1:
+            a["p"] = args[1]
+        if len(args) > 2:
+            a["training"] = args[2]
+        if len(args) > 3 and args[3]:
+            raise Diagnostic("unsupported-mutation", "inplace dropout", ident)
+        a.pop("inplace", None)
+        args = args[:1]
+    elif name == "conv2d":
+        for key, v in zip(
+            ("stride", "padding", "dilation", "groups"), args[3:]
+        ):
+            a[key] = v
+        args = [x for x in args[:3] if x is not None]
+    elif name in ("max_pool2d", "avg_pool2d"):
+        keys = (
+            (
+                "kernel_size",
+                "stride",
+                "padding",
+                "dilation",
+                "ceil_mode",
+                "return_indices",
+            )
+            if name == "max_pool2d"
+            else (
+                "kernel_size",
+                "stride",
+                "padding",
+                "ceil_mode",
+                "count_include_pad",
+                "divisor_override",
+            )
+        )
+        for key, v in zip(keys, args[1:]):
+            if v is not None and v != []:
+                a[key] = v
+        if raw == "aten.max_pool2d_with_indices.default":
+            a["return_indices"] = True
+        args = args[:1]
+    elif name == "layer_norm":
+        a["normalized_shape"] = list(args[1])
+        a["eps"] = args[4] if len(args) > 4 else a.get("eps", 1e-5)
+        args = [args[0]] + [x for x in args[2:4] if x is not None]
+    elif name == "attention":
+        mask = a.pop("attn_mask", None)
+        if len(args) < 4 and mask is not None:
+            args.append(mask)
+        for key, v in zip(
+            ("dropout_p", "is_causal", "scale", "enable_gqa"), args[4:]
+        ):
+            a[key] = v
+        args = [x for x in args[:4] if x is not None]
+    elif len(args) > REGISTRY[name]["arity"][1]:
+        raise Diagnostic(
+            "unsupported-operation", f"unsupported signature {raw}", ident
+        )
+    if any(
+        isinstance(v, (torch.dtype, torch.device, fx.Node)) for v in a.values()
+    ):
+        raise Diagnostic(
+            "unsupported-operation", "nonportable keyword argument", ident
+        )
+    return name, args, a
+
+
+def _convert(gm, model, examples, program):
+    graph = dict(
+        version=1,
+        inputs=[],
+        state=[],
+        ops=[],
+        result=None,
+        capture={"method": "export" if program else "fx", "training": model.training},
+    )
+    refs = {}
+    input_index = 0
+    state, params, buffers = state_table(model, graph["state"])
 
     def attr(path):
         value = model
@@ -365,89 +681,34 @@ def _convert(gm, model, examples, program):
                     raise Diagnostic(
                         "unsupported-operation", "sequence length must be fixed", ident
                     )
-                carried = []
+                lstm = isinstance(m, torch.nn.LSTM)
+                initial = None
                 if len(args) > 1 and args[1] is not None:
-                    initial = encode(args[1])
-                    for j in range(2 if isinstance(m, torch.nn.LSTM) else 1):
-                        item = (
-                            add(
-                                ident + f"/initial{j}",
-                                "getitem",
-                                [initial],
-                                {"index": j},
-                            )
-                            if isinstance(m, torch.nn.LSTM)
-                            else initial
-                        )
-                        carried.append(
-                            add(
-                                ident + f"/initial_select{j}",
-                                "select",
-                                [item],
-                                {"dim": 0, "index": 0},
-                            )
-                        )
-                else:
-                    for j in range(2 if isinstance(m, torch.nn.LSTM) else 1):
-                        zero = torch.zeros(
-                            batch, m.hidden_size, dtype=m.weight_ih_l0.dtype
-                        )
-                        carried.append(state(ident + f"/zero{j}", zero, "constant"))
+                    packed = encode(args[1])
+                    initial = [
+                        add(ident + f"/initial{j}", "getitem", [packed], {"index": j})
+                        if lstm
+                        else packed
+                        for j in range(2 if lstm else 1)
+                    ]
                 weights = [st("weight_ih_l0"), st("weight_hh_l0")] + (
                     [st("bias_ih_l0"), st("bias_hh_l0")] if m.bias else []
                 )
-                outputs = []
-                cell_name = {"RNN": "rnn_cell", "GRU": "gru_cell", "LSTM": "lstm_cell"}[
-                    name
-                ]
-                for i in range(steps):
-                    xx = add(
-                        ident + f"/x{i}",
-                        "select",
-                        [encode(x)],
-                        {"dim": time, "index": i},
-                    )
-                    result = add(
-                        ident + f"/step{i}",
-                        cell_name,
-                        [xx] + carried + weights,
-                        {"nonlinearity": m.nonlinearity} if name == "RNN" else {},
-                    )
-                    if isinstance(m, torch.nn.LSTM):
-                        carried = [
-                            add(
-                                ident + f"/carry{i}_{j}",
-                                "getitem",
-                                [result],
-                                {"index": j},
-                            )
-                            for j in range(2)
-                        ]
-                    else:
-                        carried = [result]
-                    outputs.append(carried[0])
-                sequence = (
-                    add(ident + "/sequence", "stack", outputs, {"dim": time})
-                    if outputs
-                    else add(
-                        ident + "/sequence",
-                        "empty_sequence",
-                        [carried[0]],
-                        {"dim": time},
-                    )
-                )
-                final = [
-                    add(ident + f"/final{j}", "stack", [v], {"dim": 0})
-                    for j, v in enumerate(carried)
-                ]
-                refs[node] = add(
+                refs[node] = unroll_sequence(
+                    add,
+                    state,
                     ident,
-                    "tuple",
-                    [
-                        sequence,
-                        {"tuple": final} if isinstance(m, torch.nn.LSTM) else final[0],
-                    ],
-                    source=source,
+                    {"RNN": "rnn_cell", "GRU": "gru_cell", "LSTM": "lstm_cell"}[name],
+                    encode(x),
+                    steps,
+                    time,
+                    initial,
+                    lambda: torch.zeros(
+                        batch, m.hidden_size, dtype=m.weight_ih_l0.dtype
+                    ),
+                    weights,
+                    {"nonlinearity": m.nonlinearity} if name == "RNN" else {},
+                    source,
                 )
             elif isinstance(m, (torch.nn.RNNCell, torch.nn.GRUCell, torch.nn.LSTMCell)):
                 if len(args) != 2:
@@ -520,207 +781,9 @@ def _convert(gm, model, examples, program):
             name = lookup.get(raw) or lookup.get(full) or lookup.get(target_name)
             if not name:
                 raise Diagnostic("unsupported-operation", raw, ident)
-            args = list(node.args)
-            a = dict(node.kwargs)
-            if name == "getitem":
-                if isinstance(args[1], int):
-                    source_val = args[0].meta.get(
-                        "val", args[0].meta.get("tensor_meta")
-                    )
-                    if isinstance(source_val, torch.Tensor) or hasattr(
-                        source_val, "shape"
-                    ):
-                        name = "select"
-                        a = {"dim": 0, "index": args[1]}
-                    else:
-                        a = {"index": args[1]}
-                    args = args[:1]
-                elif isinstance(args[1], str):
-                    a = {"index": args[1]}
-                    args = args[:1]
-                else:
-                    raise Diagnostic(
-                        "unsupported-operation",
-                        "advanced Python indexing; use select/slice",
-                        ident,
-                    )
-            elif name == "reshape":
-                a = {
-                    "shape": list(args[1])
-                    if len(args) == 2 and isinstance(args[1], (list, tuple))
-                    else args[1:]
-                }
-                args = args[:1]
-                if any(isinstance(x, fx.Node) for x in a["shape"]):
-                    raise Diagnostic(
-                        "unsupported-operation",
-                        "runtime reshape size expression",
-                        ident,
-                    )
-            elif name == "transpose":
-                a = {
-                    "dim0": args[1] if len(args) > 1 else -2,
-                    "dim1": args[2] if len(args) > 2 else -1,
-                }
-                args = args[:1]
-            elif name == "permute":
-                a = {
-                    "dims": list(args[1])
-                    if isinstance(args[1], (list, tuple))
-                    else args[1:]
-                }
-                args = args[:1]
-            elif name in ("cat", "stack"):
-                a = {"dim": args[1] if len(args) > 1 else a.get("dim", 0)}
-                args = list(args[0])
-            elif name in ("sum", "mean", "amax", "amin", "prod", "softmax", "var"):
-                if len(args) > 1:
-                    a["dim"] = args[1]
-                if len(args) > 2:
-                    a["keepdim"] = args[2]
-                args = args[:1]
-                if a.pop("dtype", None) is not None:
-                    raise Diagnostic(
-                        "unsupported-operation",
-                        "reduction dtype override; use explicit cast",
-                        ident,
-                    )
-            elif name == "select":
-                a = {"dim": args[1], "index": args[2]}
-                args = args[:1]
-            elif name == "slice":
-                a = {
-                    "dim": args[1],
-                    "start": args[2],
-                    "stop": args[3],
-                    "step": args[4] if len(args) > 4 else 1,
-                }
-                args = args[:1]
-            elif name == "linear":
-                if len(args) < 3 and "bias" in a:
-                    args.append(a.pop("bias"))
-                args = [x for x in args if x is not None]
-            elif name == "embedding":
-                if raw.startswith("aten."):
-                    padding = args[2] if len(args) > 2 else -1
-                    a = {
-                        "padding_idx": None if padding == -1 else padding,
-                        "scale_grad_by_freq": args[3] if len(args) > 3 else False,
-                    }
-                    if len(args) > 4 and args[4]:
-                        raise Diagnostic(
-                            "unsupported-operation", "sparse embedding gradients", ident
-                        )
-                    args = [args[1], args[0]]
-                else:
-                    for key, v in zip(
-                        (
-                            "padding_idx",
-                            "max_norm",
-                            "norm_type",
-                            "scale_grad_by_freq",
-                            "sparse",
-                        ),
-                        args[2:],
-                    ):
-                        a[key] = v
-                    if a.pop("max_norm", None) is not None or a.pop("sparse", False):
-                        raise Diagnostic(
-                            "unsupported-operation",
-                            "embedding renorm or sparse gradients",
-                            ident,
-                        )
-                    a.pop("norm_type", None)
-                    args = args[:2]
-            elif name == "batch_norm":
-                if raw.startswith("aten."):
-                    x, w, b, rm, rv, *settings = args
-                    a = dict(
-                        zip(("training", "momentum", "eps", "cudnn_enabled"), settings)
-                    )
-                    a.pop("cudnn_enabled", None)
-                    args = [x, rm, rv] + (
-                        [w, b] if w is not None and b is not None else []
-                    )
-                    if (w is None) != (b is None):
-                        raise Diagnostic(
-                            "unsupported-operation", "partial affine BatchNorm", ident
-                        )
-                else:
-                    for key, v in zip(("training", "momentum", "eps"), args[5:]):
-                        a[key] = v
-                    args = args[:5]
-                    if any(v is None for v in args[1:3]):
-                        raise Diagnostic(
-                            "unsupported-operation",
-                            "BatchNorm needs running buffers",
-                            ident,
-                        )
-                    args = [v for v in args if v is not None]
-            elif name == "dropout":
-                if len(args) > 1:
-                    a["p"] = args[1]
-                if len(args) > 2:
-                    a["training"] = args[2]
-                if len(args) > 3 and args[3]:
-                    raise Diagnostic("unsupported-mutation", "inplace dropout", ident)
-                a.pop("inplace", None)
-                args = args[:1]
-            elif name == "conv2d":
-                for key, v in zip(
-                    ("stride", "padding", "dilation", "groups"), args[3:]
-                ):
-                    a[key] = v
-                args = [x for x in args[:3] if x is not None]
-            elif name in ("max_pool2d", "avg_pool2d"):
-                keys = (
-                    (
-                        "kernel_size",
-                        "stride",
-                        "padding",
-                        "dilation",
-                        "ceil_mode",
-                        "return_indices",
-                    )
-                    if name == "max_pool2d"
-                    else (
-                        "kernel_size",
-                        "stride",
-                        "padding",
-                        "ceil_mode",
-                        "count_include_pad",
-                        "divisor_override",
-                    )
-                )
-                for key, v in zip(keys, args[1:]):
-                    if v is not None and v != []:
-                        a[key] = v
-                if raw == "aten.max_pool2d_with_indices.default":
-                    a["return_indices"] = True
-                args = args[:1]
-            elif name == "layer_norm":
-                a["normalized_shape"] = list(args[1])
-                a["eps"] = args[4] if len(args) > 4 else a.get("eps", 1e-5)
-                args = [args[0]] + [x for x in args[2:4] if x is not None]
-            elif name == "attention":
-                mask = a.pop("attn_mask", None)
-                if len(args) < 4 and mask is not None:
-                    args.append(mask)
-                for key, v in zip(
-                    ("dropout_p", "is_causal", "scale", "enable_gqa"), args[4:]
-                ):
-                    a[key] = v
-                args = [x for x in args[:4] if x is not None]
-            elif len(args) > REGISTRY[name]["arity"][1]:
-                raise Diagnostic(
-                    "unsupported-operation", f"unsupported signature {raw}", ident
-                )
-            if any(
-                isinstance(v, (torch.dtype, torch.device, fx.Node)) for v in a.values()
-            ):
-                raise Diagnostic(
-                    "unsupported-operation", "nonportable keyword argument", ident
-                )
+            name, args, a = signature(
+                name, raw, list(node.args), dict(node.kwargs), ident
+            )
             refs[node] = add(ident, name, [encode(x) for x in args], a, source=source)
         else:
             raise Diagnostic("unsupported-operation", node.op, ident)
