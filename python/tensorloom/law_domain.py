@@ -109,6 +109,10 @@ DynamicCapture = make_dataclass("DynamicCapture", [], bases=(Rejection,), frozen
 UnknownCapture = make_dataclass("UnknownCapture", [], bases=(Rejection,), frozen=True)
 WrongRank = make_dataclass("WrongRank", [], bases=(Rejection,), frozen=True)
 WrongDtype = make_dataclass("WrongDtype", [], bases=(Rejection,), frozen=True)
+FloorDivision = make_dataclass("FloorDivision", [], bases=(Rejection,), frozen=True)
+InplaceActivation = make_dataclass(
+    "InplaceActivation", [], bases=(Rejection,), frozen=True
+)
 
 
 class Mutation:
@@ -122,6 +126,29 @@ DuplicateParameter = make_dataclass(
 BiasedVariance = make_dataclass("BiasedVariance", [], bases=(Mutation,), frozen=True)
 ExecuteBothBranches = make_dataclass(
     "ExecuteBothBranches", [], bases=(Mutation,), frozen=True
+)
+DropAlpha = make_dataclass("DropAlpha", [], bases=(Mutation,), frozen=True)
+
+
+class ScaledArithmetic:
+    pass
+
+
+ScaledAdd = make_dataclass("ScaledAdd", [], bases=(ScaledArithmetic,), frozen=True)
+ScaledSub = make_dataclass("ScaledSub", [], bases=(ScaledArithmetic,), frozen=True)
+ScaledAddScalar = make_dataclass(
+    "ScaledAddScalar", [], bases=(ScaledArithmetic,), frozen=True
+)
+
+
+class CaptureMethod:
+    pass
+
+
+FxCapture = make_dataclass("FxCapture", [], bases=(CaptureMethod,), frozen=True)
+ExportCapture = make_dataclass("ExportCapture", [], bases=(CaptureMethod,), frozen=True)
+CoreAtenCapture = make_dataclass(
+    "CoreAtenCapture", [], bases=(CaptureMethod,), frozen=True
 )
 
 
@@ -192,6 +219,11 @@ ExpansionCase = make_dataclass(
 )
 ImportCase = make_dataclass(
     "ImportCase", [("library", object), ("lowering", object)], frozen=True
+)
+ScaledCase = make_dataclass(
+    "ScaledCase",
+    [("arithmetic", object), ("method", object), ("lowering", object)],
+    frozen=True,
 )
 ShapeCase = make_dataclass(
     "ShapeCase",
@@ -280,6 +312,9 @@ NamedAxes = make_dataclass("NamedAxes", [], bases=(ConformanceCase,), frozen=Tru
 FrozenState = make_dataclass("FrozenState", [], bases=(ConformanceCase,), frozen=True)
 CoreAtenExecution = make_dataclass(
     "CoreAtenExecution", [("value", object)], bases=(ConformanceCase,), frozen=True
+)
+ScaledExecution = make_dataclass(
+    "ScaledExecution", [("value", object)], bases=(ConformanceCase,), frozen=True
 )
 
 

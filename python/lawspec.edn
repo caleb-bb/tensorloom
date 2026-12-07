@@ -260,6 +260,18 @@
 "law_domain"
 "WrongDtype"]
 :style "unit"
+:fields []}
+{:constructor "FloorDivision"
+:native ["tensorloom"
+"law_domain"
+"FloorDivision"]
+:style "unit"
+:fields []}
+{:constructor "InplaceActivation"
+:native ["tensorloom"
+"law_domain"
+"InplaceActivation"]
+:style "unit"
 :fields []}]}
 {:type "tensorloom_contracts.conformance::type::Mutation"
 :native ["tensorloom"
@@ -287,6 +299,12 @@
 :native ["tensorloom"
 "law_domain"
 "ExecuteBothBranches"]
+:style "unit"
+:fields []}
+{:constructor "DropAlpha"
+:native ["tensorloom"
+"law_domain"
+"DropAlpha"]
 :style "unit"
 :fields []}]}
 {:type "tensorloom_contracts.conformance::type::ShapeOperation"
@@ -438,6 +456,65 @@
 "NegativeInfinity"]
 :style "unit"
 :fields []}]}
+{:type "tensorloom_contracts.conformance::type::ScaledArithmetic"
+:native ["tensorloom"
+"law_domain"
+"ScaledArithmetic"]
+:constructors [{:constructor "ScaledAdd"
+:native ["tensorloom"
+"law_domain"
+"ScaledAdd"]
+:style "unit"
+:fields []}
+{:constructor "ScaledSub"
+:native ["tensorloom"
+"law_domain"
+"ScaledSub"]
+:style "unit"
+:fields []}
+{:constructor "ScaledAddScalar"
+:native ["tensorloom"
+"law_domain"
+"ScaledAddScalar"]
+:style "unit"
+:fields []}]}
+{:type "tensorloom_contracts.conformance::type::CaptureMethod"
+:native ["tensorloom"
+"law_domain"
+"CaptureMethod"]
+:constructors [{:constructor "FxCapture"
+:native ["tensorloom"
+"law_domain"
+"FxCapture"]
+:style "unit"
+:fields []}
+{:constructor "ExportCapture"
+:native ["tensorloom"
+"law_domain"
+"ExportCapture"]
+:style "unit"
+:fields []}
+{:constructor "CoreAtenCapture"
+:native ["tensorloom"
+"law_domain"
+"CoreAtenCapture"]
+:style "unit"
+:fields []}]}
+{:type "tensorloom_contracts.conformance::type::ScaledCase"
+:native ["tensorloom"
+"law_domain"
+"ScaledCase"]
+:constructors [{:constructor "ScaledCase"
+:native ["tensorloom"
+"law_domain"
+"ScaledCase"]
+:style "record"
+:fields [{:field "arithmetic"
+:native "arithmetic"}
+{:field "method"
+:native "method"}
+{:field "lowering"
+:native "lowering"}]}]}
 {:type "tensorloom_contracts.conformance::type::KernelCase"
 :native ["tensorloom"
 "law_domain"
@@ -1036,6 +1113,13 @@
 :native ["tensorloom"
 "law_domain"
 "CoreAtenExecution"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "ScaledExecution"
+:native ["tensorloom"
+"law_domain"
+"ScaledExecution"]
 :style "variant"
 :fields [{:field "value"
 :native "value"}]}]}]

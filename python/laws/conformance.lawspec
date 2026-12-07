@@ -57,11 +57,18 @@ type ImportedLibrary is one of
   | ImportedPool
 end type
 
+-- Models or inputs Tensorloom must refuse with a named diagnostic. Two are
+-- captured through method fx, whose call records a keyword argument that no
+-- kernel honours (TL-75):
+--   FloorDivision      torch.div with rounding_mode="floor"
+--   InplaceActivation  F.relu with inplace=True on an intermediate value
 type Rejection is one of
   | DynamicCapture
   | UnknownCapture
   | WrongRank
   | WrongDtype
+  | FloorDivision
+  | InplaceActivation
 end type
 
 type Mutation is one of
@@ -69,6 +76,7 @@ type Mutation is one of
   | DuplicateParameter
   | BiasedVariance
   | ExecuteBothBranches
+  | DropAlpha
 end type
 
 type ShapeOperation is one of
@@ -132,6 +140,29 @@ end type
 
 type ImportCase is a record{
   library of type ImportedLibrary
+  lowering of type Lowering
+}
+end type
+
+-- Arithmetic whose captured call carries alpha != 1 (TL-75):
+--   ScaledAdd        torch.add(a, b, alpha=2) on two tensors
+--   ScaledSub        torch.sub(a, b, alpha=3) on two tensors
+--   ScaledAddScalar  torch.add(a, 2.0, alpha=3), a tensor and a literal
+type ScaledArithmetic is one of
+  | ScaledAdd
+  | ScaledSub
+  | ScaledAddScalar
+end type
+
+type CaptureMethod is one of
+  | FxCapture
+  | ExportCapture
+  | CoreAtenCapture
+end type
+
+type ScaledCase is a record{
+  arithmetic of type ScaledArithmetic
+  method of type CaptureMethod
   lowering of type Lowering
 }
 end type
@@ -295,6 +326,7 @@ type ConformanceCase is one of
   | NamedAxes
   | FrozenState
   | CoreAtenExecution of type CoreAtenCase
+  | ScaledExecution of type ScaledCase
 end type
 
 observe of type ConformanceCase -> Observation
@@ -376,6 +408,7 @@ function comparisonFor (case of type ConformanceCase) -> tolerance.Comparison is
     when NamedAxes then wholeModel Expanded
     when FrozenState then wholeModel Expanded
     when CoreAtenExecution c then wholeModel (coreAtenLowering c)
+    when ScaledExecution c then wholeModel c.lowering
   end case
 end function
 
@@ -386,6 +419,7 @@ function mutationComparison (defect of type Mutation) -> tolerance.Comparison is
     when DuplicateParameter then wholeModel Expanded
     when BiasedVariance then wholeModel Expanded
     when ExecuteBothBranches then wholeModel Expanded
+    when DropAlpha then wholeModel Expanded
   end case
 end function
 

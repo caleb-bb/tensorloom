@@ -529,6 +529,8 @@ def run_case(case, actual, defect=None, method=None, lowering=None):
         export_case(case, actual, mode, rec, method)
     elif family == "RejectedExecution":
         rejection_case(value, actual, rec)
+    elif family == "ScaledExecution":
+        scaled_case(value, actual, rec, mode)
     elif family == "NamedAxes":
         x = torch.randn(2, 3)
         t = tensor_type(x)
@@ -664,6 +666,8 @@ def rejection_case(value, actual, rec):
                 "UnknownCapture": "unsupported-operation",
                 "WrongRank": "input-shape",
                 "WrongDtype": "input-type",
+                "FloorDivision": "unsupported-operation",
+                "InplaceActivation": "unsupported-mutation",
             }[kind],
         )
         return
@@ -684,6 +688,15 @@ def rejection_case(value, actual, rec):
                 return torch.fft.fft(x)
 
         rec.add("diagnostic", error_code(lambda: capture(Model(), (torch.ones(2),))))
+    elif kind in ("FloorDivision", "InplaceActivation"):
+        rec.add(
+            "diagnostic",
+            error_code(
+                lambda: capture(
+                    KeywordRefused(kind), (torch.randn(2, 3), torch.randn(2, 3) + 3)
+                )
+            ),
+        )
     else:
         x = torch.zeros(2, 3)
         g = graph(dict(x=x), [op("y", "relu", [r("x")])], r("y"))
@@ -694,6 +707,52 @@ def rejection_case(value, actual, rec):
                 lambda: model(torch.zeros(3, 3) if kind == "WrongRank" else x.double())
             ),
         )
+
+
+class KeywordRefused(nn.Module):
+    """A call whose keyword argument fx capture must refuse (TL-75)."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+
+    def forward(self, a, b):
+        if self.kind == "FloorDivision":
+            return torch.div(a, b, rounding_mode="floor")
+        h = a * 2
+        nn.functional.relu(h, inplace=True)
+        return h
+
+
+class Scaled(nn.Module):
+    """add or sub whose captured call carries alpha != 1 (TL-75)."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+
+    def forward(self, a, b):
+        if self.kind == "ScaledAdd":
+            return torch.add(a, b, alpha=2)
+        if self.kind == "ScaledSub":
+            return torch.sub(a, b, alpha=3)
+        return torch.add(a, 2.0, alpha=3) * b
+
+
+def scaled_case(value, actual, rec, mode):
+    method = {
+        "FxCapture": "fx",
+        "ExportCapture": "export",
+        "CoreAtenCapture": "core_aten",
+    }[name(value.method)]
+    original = Scaled(name(value.arithmetic))
+    xs = tuple(
+        torch.randn(2, 3, dtype=torch.float64, requires_grad=True) for _ in range(2)
+    )
+    model = (
+        compiled(capture(original, xs, method=method), mode) if actual else original
+    )
+    snapshot(rec, model, xs)
 
 
 class DataDependent(nn.Module):
