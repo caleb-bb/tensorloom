@@ -152,6 +152,23 @@ PyTorch under the conformance law. Elixir values are immutable, so Nx passes
 state explicitly: run(params, buffers, inputs, opts) returns
 {result, new_buffers}.
 
+Tensorloom.Nx.compile(graph, opts) binds the graph and its constants and
+returns {:ok, run}. Tensorloom.Nx.interpret(graph, params, buffers, inputs,
+opts) runs the graph uncompiled and returns {:ok, {result, new_buffers}}.
+Both return errors in the graph, such as unsupported-operation, as
+{:error, [%{op:, code:, message:}]}. interpret also returns that way any
+inputs, state or opts that fail their guards. run cannot return an error, so
+for the same failures it raises Tensorloom.Nx.RuntimeError, carrying the same
+op, code and message. A failed input guard is input-type, input-shape or
+symbolic-guard. A params or buffers map whose keys, shapes or dtypes do not
+match the graph's canonical state is state-binding. Opts without a key, for a
+graph that uses randomness, is missing-key. Errors that depend on tensor values,
+such as loop-budget and an out-of-range index, raise
+Tensorloom.Nx.RuntimeError in both forms, so interpret and run fail alike.
+Reporting such an error at run time needs the engine to call back into Elixir
+during execution. An engine that cannot do this does not support graphs with
+value-dependent checks.
+
 ## Interfaces and compilation (ref:DEC-compiler, ref:DEC-import)
 
 validate(graph) -> {:ok, graph} | {:error, operation_diagnostics}
