@@ -93,7 +93,9 @@ zero applications are the identity. Fixed-count loops can be unrolled. A
 convergence loop additionally has a condition from state to boolean and an
 explicit nonnegative budget. The condition is tested before the first pass and
 after the last allowed pass. If it still holds when the budget is exhausted,
-execution fails with loop-budget. Convergence loops are eager only.
+execution fails with loop-budget. On the PyTorch target, convergence loops
+are for now eager only: export does not capture them. The Nx compiled form
+runs them (see Targets).
 
 Routing assignments are partial maps from router identity to boolean. Compatible
 assignments agree wherever both are defined. Independent compatible resolutions
@@ -160,11 +162,21 @@ Both return errors in the graph, such as unsupported-operation, as
 inputs, state or opts that fail their guards. run cannot return an error, so
 for the same failures it raises Tensorloom.Nx.RuntimeError, carrying the same
 op, code and message. A failed input guard is input-type, input-shape or
-symbolic-guard. A params or buffers map whose keys, shapes or dtypes do not
-match the graph's canonical state is state-binding. Opts without a key, for a
-graph that uses randomness, is missing-key. Errors that depend on tensor values,
-such as loop-budget and an out-of-range index, raise
-Tensorloom.Nx.RuntimeError in both forms, so interpret and run fail alike.
+symbolic-guard. Opts whose training is missing or not a boolean is
+invalid-training. Opts without a key, for a graph that uses randomness, is
+missing-key.
+
+A params or buffers map is checked entry by entry against the graph's
+canonical state. A missing canonical ID, an ID the graph does not have, or an
+alias ID in place of its canonical ID is state-binding. So is an entry whose
+shape, or whose dtype under the Nx type mapping, differs from the graph's.
+Device and layout are not compared. Every Nx tensor is dense, and the caller's
+engine decides where it lives. The graph's device describes the PyTorch
+reference. Whether axis names are compared follows the Nx type mapping.
+
+Errors that depend on tensor values raise Tensorloom.Nx.RuntimeError in both
+forms, so interpret and run fail alike. They are loop-budget and
+index-out-of-range, for an index outside its axis.
 Reporting such an error at run time needs the engine to call back into Elixir
 during execution. An engine that cannot do this does not support graphs with
 value-dependent checks.
