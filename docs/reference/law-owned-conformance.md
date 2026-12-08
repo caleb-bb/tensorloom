@@ -47,10 +47,11 @@ examples and deliberately defective implementations, not claimed as a proof.
 | Four deliberately faulty implementations | The finite `Mutation` domain and its rejection law |
 | None: added for core-ATen capture (ref:DEC-core-aten-capture) | `CoreAtenExecution (CoreAtenCase ...)`: the module-captured models above, in eval mode or without buffer mutation, run through capture method `core_aten`; one module that differs between training and eval; five models of shapes those do not reach (structured, dynamic and passed-through inputs, a nested conditional, BatchNorm feeding another module); five models the method must refuse |
 | None: added for core-ATen capture | The finite `CaptureModel` domain and its structure law; the finite `CaptureDefect` domain, its witnesses and its two mutation laws |
+| None: added for keyword refusal (TL-75) | `AlphaCapture (AlphaCase ...)`: `add` and `sub` with `alpha` through each capture method, refused unless `alpha` is 1; two `RejectedExecution` alternatives for FX `div` with a `rounding_mode` and in-place `relu`; the `DropAlpha` mutation and the law that a mutant whose witness is a refusal runs to completion |
 | Previous 156-request shape/dtype batch | 156 explicit LawSpec example rows, six regression rows and generated bounded `ShapeCase` inputs |
 
-The finite `ConformanceCase` domain contains **205 cases**: 114 from the former
-suite and 91 for core-ATen capture. The 114 separate the four
+The finite `ConformanceCase` domain contains **219 cases**: 114 from the former
+suite, 91 for core-ATen capture and 14 for keyword refusal (TL-75). The 114 separate the four
 capture/input rejections that were formerly combined into two pytest cases.
 Together with the four negative controls and the previous aggregate shape test,
 they preserve the behavior of the former 117-case suite. Cases with several
