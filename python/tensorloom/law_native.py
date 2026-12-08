@@ -15,6 +15,7 @@ import dataclasses
 import inspect
 import json
 import math
+import sys
 import torch
 from torch import nn
 from . import capture, compile_graph, export_graph, Diagnostic
@@ -1147,6 +1148,10 @@ def mutation_case(defect):
         )
     if kind == "BiasedVariance":
         return D.BatchState(D.Expanded())
+    if kind == "DropAlpha":
+        return D.AlphaCapture(
+            D.AlphaCase(arithmetic=D.ScaledAdd(), method=D.FxCapture())
+        )
     return D.ControlExecution(D.Expanded())
 
 
@@ -1172,9 +1177,20 @@ def mutated(defect):
             )
         return result
 
+    capturing = sys.modules["tensorloom.capture"]
+    keywords = capturing.signature
+
+    def dropped_alpha(*args):
+        operation, operands, attrs, *rest = keywords(*args)
+        if operation in ("add", "sub"):
+            attrs = {k: v for k, v in attrs.items() if k != "alpha"}
+        return (operation, operands, attrs, *rest)
+
     context = (
         patch.object(kernels, "execute", reversed_mask)
         if kind == "ReverseMask"
+        else patch.object(capturing, "signature", dropped_alpha)
+        if kind == "DropAlpha"
         else patch.object(kernels, "batch_expanded", biased)
         if kind == "BiasedVariance"
         else nullcontext()

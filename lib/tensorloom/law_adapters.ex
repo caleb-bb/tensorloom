@@ -131,6 +131,25 @@ defmodule Tensorloom.LawAdapters do
   # TL-75. The outcome of validating the probe's graph, as the law states it.
   def validate_attribute(probe), do: attribute_outcome(probe, &P.validate/1)
 
+  # The pipeline above with validation replaced by a defective wrapper.
+  def mutant_validate_attribute(%A.IgnoreAlpha{}, probe),
+    do: attribute_outcome(probe, &ignoring_alpha/1)
+
+  # IgnoreAlpha: validation that ignores alpha on add and sub, at any depth.
+  defp ignoring_alpha(graph), do: P.validate(without_alpha(graph))
+
+  defp without_alpha(graph) do
+    Map.update!(graph, "ops", fn ops ->
+      Enum.map(ops, fn op ->
+        op = Map.update(op, "regions", %{}, &Map.new(&1, fn {k, r} -> {k, without_alpha(r)} end))
+
+        if op["op"] in ["add", "sub"],
+          do: Map.update(op, "attrs", %{}, &Map.delete(&1, "alpha")),
+          else: op
+      end)
+    end)
+  end
+
   defp attribute_outcome(%A.AttributeProbe{attribute: attribute, placement: placement}, validate) do
     case validate.(attribute_graph(attribute, placement)) do
       {:ok, _} -> "accepted"

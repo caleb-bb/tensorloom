@@ -224,6 +224,14 @@ def unroll_sequence(
     )
 
 
+NEUTRAL_KEYWORDS = {
+    "add": (("alpha", 1),),
+    "sub": (("alpha", 1),),
+    "div": (("rounding_mode", None),),
+    "relu": (("inplace", False),),
+}
+
+
 def signature(name, raw, args, a, ident):
     """Normalise one captured call to a registry operation's arguments.
 
@@ -423,6 +431,11 @@ def signature(name, raw, args, a, ident):
         raise Diagnostic(
             "unsupported-operation", f"unsupported signature {raw}", ident
         )
+    # A keyword at its neutral value changes nothing; the graph stays plain.
+    # Validation refuses every other value (TL-75).
+    for key, neutral in NEUTRAL_KEYWORDS.get(name, ()):
+        if key in a and a[key] is not True and a[key] == neutral:
+            del a[key]
     if any(
         isinstance(v, (torch.dtype, torch.device, fx.Node)) for v in a.values()
     ):
