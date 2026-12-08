@@ -35,13 +35,13 @@ compiler-owned files are excluded from the Git index. Local ownership metadata
 is recreated alongside ignored outputs rather than tracked separately.
 
 The Python suite is generated from `python/laws/conformance.lawspec` and the
-shared `laws/tolerance.lawspec`. The fresh LawSpec CLI run on 2026-12-03 passed
-all 697 native cases, 643 for conformance and 54 for tolerance. LawSpec ran the
+shared `laws/tolerance.lawspec`. The fresh LawSpec CLI run on 2026-12-08 passed
+all 734 native cases, 680 for conformance and 54 for tolerance. LawSpec ran the
 two units as separate pytest invocations with one report each;
 `artifacts/verification-summary.json` counts only the newest report, so it
-shows 643 for this component:
+shows 680 for this component:
 
-- 205 finite execution cases. 114 cover the former numerical, gradient, state,
+- 220 finite execution cases. 114 cover the former numerical, gradient, state,
   identity, train/eval, capture, rewrite, control-flow and saved-export matrix.
   The other 91 are for capture method `core_aten` (ref:DEC-core-aten-capture).
   They run every model that is captured from a PyTorch module, in eval mode or
@@ -49,13 +49,19 @@ shows 643 for this component:
   named like one of its components, a nested conditional, a dictionary input
   with a dynamic batch, BatchNorm feeding another module, and an input
   returned unchanged. Five models must be refused; for the two that write
-  their input, the caller's example must be unchanged afterwards.
-- Four finite mutation cases. Checked comparison must reject reversed masks,
-  duplicated shared parameters, biased running variance and both-branch execution.
+  their input, the caller's example must be unchanged afterwards. The last
+  15 (TL-75) capture `add` and `sub` with `alpha` through each capture
+  method, which must refuse `alpha` other than 1 and run `alpha=1`, and three
+  FX calls that must be refused: `div` with a `rounding_mode`, and `relu`
+  with `inplace=True` and with `inplace=1`.
+- Five finite mutation cases. Checked comparison must reject reversed masks,
+  duplicated shared parameters, biased running variance, both-branch execution
+  and a capture that drops `alpha` instead of refusing it. Five more cases
+  require each mutant whose witness is a refusal to run to completion.
 - 162 independently known shape/dtype examples: the former 156 inputs plus six
   empty/nonempty Bool-matmul regressions exposed during migration.
 - 31 shape boundary cases, one bounded Hypothesis property and one replay slot.
-- 210 coverage cases. Each of the 205 execution cases and four mutation cases
+- 226 coverage cases. Each of the 220 execution cases and five mutation cases
   is judged under a tolerance-table row that exists, and a comparison at a
   level without rows is rejected.
 - 29 capture-structure cases. For 18 models, the method, modes, input and
@@ -83,9 +89,11 @@ conformance assertions. The old handwritten pytest files and coarse cached
 Boolean probes are removed. [Conformance ownership](law-owned-conformance.md)
 maps every former test family and explains the tool-boundary assessment.
 
-On 2026-12-02 the Elixir LawSpec runner had 244 native cases for exact shape
+On 2026-12-08 the Elixir LawSpec runner had 280 native cases for exact shape
 models, JSON, ordered wiring, permutations, interfaces, expansion stability,
-compatible resolution and the shared tolerance unit (54 of them). Supplementary ExUnit tests cover diagnostics, constructive shape
+compatible resolution, the refusal of attributes no kernel honours (36 of
+them, including one deliberate validation defect, `laws/attributes.lawspec`)
+and the shared tolerance unit (54 of them). Supplementary ExUnit tests cover diagnostics, constructive shape
 properties, pure parallel regions, mutation permissions and buffer-preserving
 collapse. These supplement rather than replace executable contracts.
 

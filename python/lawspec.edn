@@ -260,6 +260,24 @@
 "law_domain"
 "WrongDtype"]
 :style "unit"
+:fields []}
+{:constructor "FloorDivision"
+:native ["tensorloom"
+"law_domain"
+"FloorDivision"]
+:style "unit"
+:fields []}
+{:constructor "InplaceActivation"
+:native ["tensorloom"
+"law_domain"
+"InplaceActivation"]
+:style "unit"
+:fields []}
+{:constructor "TruthyInplaceActivation"
+:native ["tensorloom"
+"law_domain"
+"TruthyInplaceActivation"]
+:style "unit"
 :fields []}]}
 {:type "tensorloom_contracts.conformance::type::Mutation"
 :native ["tensorloom"
@@ -287,6 +305,12 @@
 :native ["tensorloom"
 "law_domain"
 "ExecuteBothBranches"]
+:style "unit"
+:fields []}
+{:constructor "DropAlpha"
+:native ["tensorloom"
+"law_domain"
+"DropAlpha"]
 :style "unit"
 :fields []}]}
 {:type "tensorloom_contracts.conformance::type::ShapeOperation"
@@ -438,6 +462,69 @@
 "NegativeInfinity"]
 :style "unit"
 :fields []}]}
+{:type "tensorloom_contracts.conformance::type::AlphaArithmetic"
+:native ["tensorloom"
+"law_domain"
+"AlphaArithmetic"]
+:constructors [{:constructor "ScaledAdd"
+:native ["tensorloom"
+"law_domain"
+"ScaledAdd"]
+:style "unit"
+:fields []}
+{:constructor "ScaledSub"
+:native ["tensorloom"
+"law_domain"
+"ScaledSub"]
+:style "unit"
+:fields []}
+{:constructor "ScaledAddScalar"
+:native ["tensorloom"
+"law_domain"
+"ScaledAddScalar"]
+:style "unit"
+:fields []}
+{:constructor "UnitAlpha"
+:native ["tensorloom"
+"law_domain"
+"UnitAlpha"]
+:style "unit"
+:fields []}]}
+{:type "tensorloom_contracts.conformance::type::CaptureMethod"
+:native ["tensorloom"
+"law_domain"
+"CaptureMethod"]
+:constructors [{:constructor "FxCapture"
+:native ["tensorloom"
+"law_domain"
+"FxCapture"]
+:style "unit"
+:fields []}
+{:constructor "ExportCapture"
+:native ["tensorloom"
+"law_domain"
+"ExportCapture"]
+:style "unit"
+:fields []}
+{:constructor "CoreAtenCapture"
+:native ["tensorloom"
+"law_domain"
+"CoreAtenCapture"]
+:style "unit"
+:fields []}]}
+{:type "tensorloom_contracts.conformance::type::AlphaCase"
+:native ["tensorloom"
+"law_domain"
+"AlphaCase"]
+:constructors [{:constructor "AlphaCase"
+:native ["tensorloom"
+"law_domain"
+"AlphaCase"]
+:style "record"
+:fields [{:field "arithmetic"
+:native "arithmetic"}
+{:field "method"
+:native "method"}]}]}
 {:type "tensorloom_contracts.conformance::type::KernelCase"
 :native ["tensorloom"
 "law_domain"
@@ -1036,6 +1123,13 @@
 :native ["tensorloom"
 "law_domain"
 "CoreAtenExecution"]
+:style "variant"
+:fields [{:field "value"
+:native "value"}]}
+{:constructor "AlphaCapture"
+:native ["tensorloom"
+"law_domain"
+"AlphaCapture"]
 :style "variant"
 :fields [{:field "value"
 :native "value"}]}]}]

@@ -1,0 +1,132 @@
+-- ref:DEC-project-name
+-- ref:DEC-graph ref:DEC-compiler
+unit tensorloom.attributes
+
+-- TL-75. Attributes that change an operation's value but that no kernel
+-- honours. Validation refuses them with a named diagnostic and the
+-- operation ID, wherever the operation sits, and accepts their neutral
+-- values. Python capture and compilation reach this validation through
+-- infer, so it covers captured and hand-built graphs alike.
+--   Scaled    add or sub with attribute alpha; refused unless alpha = 1
+--   Rounded   div with attribute rounding_mode; refused unless it is null
+--   InPlace   relu with attribute inplace; refused unless Python reads it as
+--             false: false and 0 are accepted, true and every other integer
+--             are refused, as F.relu(x, inplace=1) writes in place
+refinement Coefficient is (n of type Integer where n >= -3 and n <= 3) end refinement
+
+type Arithmetic is one of
+  | Addition
+  | Subtraction
+end type
+
+type Rounding is one of
+  | NoRounding
+  | FloorRounding
+  | TruncRounding
+end type
+
+type InPlaceValue is one of
+  | InPlaceFalse
+  | InPlaceTrue
+  | InPlaceZero
+  | InPlaceOne
+  | InPlaceTwo
+end type
+
+type ScaledOperation is a record{
+  arithmetic of type Arithmetic
+  alpha of type Coefficient
+}
+end type
+
+type Attribute is one of
+  | Scaled of type ScaledOperation
+  | Rounded of type Rounding
+  | InPlace of type InPlaceValue
+end type
+
+-- Where the operation, whose ID is y, sits: in the root region, or in the
+-- body of a call region, as core_aten capture nests operations by module.
+type Placement is one of
+  | RootRegion
+  | CallRegion
+end type
+
+type AttributeProbe is a record{
+  attribute of type Attribute
+  placement of type Placement
+}
+end type
+
+-- Defects in validation that the attribute law must reject.
+--   IgnoreAlpha  validation ignores alpha on add and sub
+type AttributeDefect is one of
+  | IgnoreAlpha
+end type
+
+-- The outcome of validating the probe's graph: "accepted", or
+-- "refused:<operation ID>:<diagnostic code>" for the first diagnostic.
+validateAttribute of type AttributeProbe -> Text
+mutantValidateAttribute of type AttributeDefect -> AttributeProbe -> Text
+
+function attributeModel (probe of type AttributeProbe) -> Text is
+  first matching case of probe.attribute:
+    when Scaled s then
+      if s.alpha = 1 then "accepted" else "refused:y:unsupported-operation" end if
+    when Rounded r then
+      first matching case of r:
+        when NoRounding then "accepted"
+        when FloorRounding then "refused:y:unsupported-operation"
+        when TruncRounding then "refused:y:unsupported-operation"
+      end case
+    when InPlace v then
+      first matching case of v:
+        when InPlaceFalse then "accepted"
+        when InPlaceZero then "accepted"
+        when InPlaceTrue then "refused:y:unsupported-mutation"
+        when InPlaceOne then "refused:y:unsupported-mutation"
+        when InPlaceTwo then "refused:y:unsupported-mutation"
+      end case
+  end case
+end function
+
+function validatesAs (probe of type AttributeProbe) (outcome of type Text) -> Bool is
+  outcome = attributeModel probe
+end function
+
+function attributeWitness (defect of type AttributeDefect) -> AttributeProbe is
+  first matching case of defect:
+    when IgnoreAlpha then
+      AttributeProbe record{attribute = Scaled (ScaledOperation record{arithmetic =
+        Addition, alpha = 2}), placement = CallRegion}
+  end case
+end function
+
+law "|validation refuses attributes no kernel honours and accepts their neutral values| is
+  definition: for all (probe of type AttributeProbe) =>
+    validatesAs probe (validateAttribute probe) must be true
+  end for all end definition
+end law
+
+law "|each attribute defect witness passes validation without the defect| is
+  definition: for all (defect of type AttributeDefect) =>
+    validatesAs (attributeWitness defect) (validateAttribute (attributeWitness defect))
+      must be true
+  end for all end definition
+end law
+
+law "|attribute defects are rejected on their witnesses| is
+  definition: for all (defect of type AttributeDefect) =>
+    validatesAs (attributeWitness defect)
+      (mutantValidateAttribute defect (attributeWitness defect)) must be false
+  end for all end definition
+end law
+
+-- The witnesses are refusals, so the law above would also pass if a mutant
+-- failed with some other diagnostic. Each mutant must accept its witness.
+law "|attribute defects accept their witnesses| is
+  definition: for all (defect of type AttributeDefect) =>
+    mutantValidateAttribute defect (attributeWitness defect) must be "accepted"
+  end for all end definition
+end law
+end unit

@@ -14,6 +14,7 @@ See ref:DEC-compiler and ref:DEC-library.
 | Subsystem and source | Notation mapping and current capability |
 | --- | --- |
 | [Tensor arithmetic and manipulation](https://docs.pytorch.org/docs/2.14/torch.html) | Registry operations cover elementwise arithmetic, comparisons, matmul, reductions, reshaping, transposition, slicing, selection, concatenation, stacking, padding and windows. Arbitrary Python scalar functions and unregistered operators fail explicitly. |
+| [Keyword arguments that change a value](https://docs.pytorch.org/docs/2.14/generated/torch.add.html) | `add` and `sub` are plain addition and subtraction. Validation refuses `alpha` other than 1 with `unsupported-operation` and the operation ID, so every capture method and hand-built graphs are refused alike; `alpha=1` captures as a plain operation. `div` with a `rounding_mode` is refused with `unsupported-operation`, and `relu` with any `inplace` value Python reads as true, such as `True` or `1`, with `unsupported-mutation`. FX records both keywords; export and core ATen refuse or remove them before validation. |
 | [Tensor dtype/device/layout](https://docs.pytorch.org/docs/2.14/tensor_attributes.html) | Typed metadata includes all three. Dense CPU Float32/Float64/Int64/Bool are admitted. Mixed tensor arithmetic requires explicit casts; this intentionally supports less than PyTorch's promotion system. Axis names select positions, not named-tensor alignment. |
 | [Broadcasting](https://docs.pytorch.org/docs/2.14/notes/broadcasting.html) | Right alignment and singleton expansion, including zero extents. Fixed rank with symbolic sizes is allowed; unresolved compatibility is guarded at execution. |
 | [Neural network layers](https://docs.pytorch.org/docs/2.14/nn.html) | Linear/MLP/residual, embedding, softmax, attention, Conv2d, pooling, cells and fixed recurrence, LayerNorm, BatchNorm and dropout. Containers disappear into wiring. Other dimensions, losses and full Transformer modules require additional registry/capture mappings. |
@@ -32,6 +33,21 @@ See ref:DEC-compiler and ref:DEC-library.
 | [Distributed execution](https://docs.pytorch.org/docs/2.14/distributed.html) | Collectives would be ordered communication effects, not pure fan-out. DDP, DTensor, FSDP, RPC, elastic execution, pipeline/tensor parallelism and distributed checkpointing are outside this CPU compiler. |
 | [Profiler](https://docs.pytorch.org/docs/2.14/profiler.html) | Generated modules remain ordinary PyTorch objects usable with profiling/testing utilities. This repository does not implement a profiler, benchmark runner, data loader, dashboard or deployment runtime. |
 | [Other public families in the index](https://docs.pytorch.org/docs/2.14/index.html) | FFT, linalg beyond matmul, special/signal/distribution functions, optimizers, initialization policies, torch.func/library extensions, ONNX/JIT/compile/package/hub, storage interop and monitoring are not registry coverage claims. Unknown graph operators fail explicitly. |
+
+Core ATen lowering probably never puts `alpha` on `add` or `sub` by itself,
+so refusing `alpha` refuses only code that passes it, directly or through
+`torch.rsub`. Two checks, both on PyTorch 2.14.1, support this; neither is a
+proof. PyTorch's Python decompositions apply their own `alpha` and `beta`
+(`addmm`, `addmv`, `baddbmm`, `index_add`) by a separate multiplication, and
+`rsub` passes on only the caller's `alpha`. Composite operators decomposed in
+C++ cannot be read that way, so 109 models were also exported and lowered
+with the `core_aten` decomposition table, in eval and training mode: tensor
+arithmetic, activations, losses, normalisation layers, distances,
+interpolation, attention, Transformer encoder layers and recurrent layers.
+No `add` or `sub` node received an `alpha` other than 1 unless the model
+passed one. Two models, `addmv` and `gaussian_nll_loss`, failed to export and
+are unchecked; backward graphs are not captured and were not checked; and a
+change to the pinned PyTorch can change the decomposition table.
 
 [PyTorch numerical accuracy](https://docs.pytorch.org/docs/2.14/notes/numerical_accuracy.html)
 explains why floating computations cannot be compared by mathematical

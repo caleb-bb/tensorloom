@@ -57,11 +57,20 @@ type ImportedLibrary is one of
   | ImportedPool
 end type
 
+-- Models or inputs Tensorloom must refuse with a named diagnostic. The last
+-- three are captured through method fx, which records a keyword argument that
+-- no kernel honours; validation refuses it (TL-75):
+--   FloorDivision         torch.div with rounding_mode="floor"
+--   InplaceActivation     F.relu with inplace=True on an intermediate value
+--   TruthyInplaceActivation  the same with inplace=1, which also writes
 type Rejection is one of
   | DynamicCapture
   | UnknownCapture
   | WrongRank
   | WrongDtype
+  | FloorDivision
+  | InplaceActivation
+  | TruthyInplaceActivation
 end type
 
 type Mutation is one of
@@ -69,6 +78,7 @@ type Mutation is one of
   | DuplicateParameter
   | BiasedVariance
   | ExecuteBothBranches
+  | DropAlpha
 end type
 
 type ShapeOperation is one of
@@ -133,6 +143,33 @@ end type
 type ImportCase is a record{
   library of type ImportedLibrary
   lowering of type Lowering
+}
+end type
+
+-- add and sub calls that pass alpha, captured through each method (TL-75).
+-- add stays plain addition: alpha != 1 is refused with unsupported-operation
+-- and the operation ID, and alpha = 1 captures as a plain add or sub.
+--   ScaledAdd        torch.add(a, b, alpha=2) on two tensors: refused
+--   ScaledSub        torch.sub(a, b, alpha=3) on two tensors: refused
+--   ScaledAddScalar  torch.add(a, 2.0, alpha=3), a tensor and a literal: refused
+--   UnitAlpha        torch.add(a, b, alpha=1) and torch.sub(a, b, alpha=1):
+--                    run and compared on the expanded lowering
+type AlphaArithmetic is one of
+  | ScaledAdd
+  | ScaledSub
+  | ScaledAddScalar
+  | UnitAlpha
+end type
+
+type CaptureMethod is one of
+  | FxCapture
+  | ExportCapture
+  | CoreAtenCapture
+end type
+
+type AlphaCase is a record{
+  arithmetic of type AlphaArithmetic
+  method of type CaptureMethod
 }
 end type
 
@@ -295,6 +332,7 @@ type ConformanceCase is one of
   | NamedAxes
   | FrozenState
   | CoreAtenExecution of type CoreAtenCase
+  | AlphaCapture of type AlphaCase
 end type
 
 observe of type ConformanceCase -> Observation
@@ -376,6 +414,7 @@ function comparisonFor (case of type ConformanceCase) -> tolerance.Comparison is
     when NamedAxes then wholeModel Expanded
     when FrozenState then wholeModel Expanded
     when CoreAtenExecution c then wholeModel (coreAtenLowering c)
+    when AlphaCapture c then wholeModel Expanded
   end case
 end function
 
@@ -386,6 +425,7 @@ function mutationComparison (defect of type Mutation) -> tolerance.Comparison is
     when DuplicateParameter then wholeModel Expanded
     when BiasedVariance then wholeModel Expanded
     when ExecuteBothBranches then wholeModel Expanded
+    when DropAlpha then wholeModel Expanded
   end case
 end function
 
@@ -435,6 +475,18 @@ function equivalent (comparison of type tolerance.Comparison) (actual of type Ob
   end case
 end function
 
+-- An AlphaCapture observation holds the fact "completed:True" when the
+-- captured model ran, and "diagnostic:<code>" when it was refused.
+function isCompletion (fact of type Text) -> Bool is
+  fact = "completed:True"
+end function
+
+function completed (observation of type Observation) -> Bool is
+  first matching case of observation:
+    when Observation record{tensors=t,facts=f} then prelude.any isCompletion f
+  end case
+end function
+
 law "|compiled execution preserves outputs gradients state identity and diagnostics| is
   definition: for all (case of type ConformanceCase) =>
     equivalent (comparisonFor case) (observe case) (reference case) must be true
@@ -444,6 +496,26 @@ end law
 law "|deliberate compiler defects violate observable conformance| is
   definition: for all (defect of type Mutation) =>
     equivalent (mutationComparison defect) (mutated defect) (mutationReference defect) must be false
+  end for all end definition
+end law
+
+-- Mutations whose witness is a refusal. The mutation law above would also
+-- pass if such a mutant failed with some other diagnostic, so each one must
+-- instead run the captured model to completion.
+function refusalWitness (defect of type Mutation) -> Bool is
+  first matching case of defect:
+    when ReverseMask then false
+    when DuplicateParameter then false
+    when BiasedVariance then false
+    when ExecuteBothBranches then false
+    when DropAlpha then true
+  end case
+end function
+
+law "|mutants whose witness is a refusal run to completion| is
+  definition: for all (defect of type Mutation) =>
+    (if refusalWitness defect then completed (mutated defect) else true end if)
+      must be true
   end for all end definition
 end law
 

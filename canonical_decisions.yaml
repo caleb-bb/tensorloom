@@ -2,7 +2,7 @@
   "DEC-graph": {
     "status": "decided",
     "question": "What is a node result and a valid graph?",
-    "answer": "A node returns one typed value, recursively tensor, scalar, tuple or dictionary. Ordered operations refer only to available values; regions declare every dependency. Reject invalid captures and unstructured cycles. Versioned JSON and the Elixir builder share this model. Logical fan-out preserves the value without requiring a copy. Affects laws/graphs.lawspec and laws/numerical.lawspec.",
+    "answer": "A node returns one typed value, recursively tensor, scalar, tuple or dictionary. Ordered operations refer only to available values; regions declare every dependency. Reject invalid captures and unstructured cycles. Versioned JSON and the Elixir builder share this model. Logical fan-out preserves the value without requiring a copy. Affects laws/graphs.lawspec, laws/attributes.lawspec and laws/numerical.lawspec.",
     "opened": "0.2.0",
     "decided": "0.2.0",
     "refs": [

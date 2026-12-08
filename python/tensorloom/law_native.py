@@ -15,6 +15,7 @@ import dataclasses
 import inspect
 import json
 import math
+import sys
 import torch
 from torch import nn
 from . import capture, compile_graph, export_graph, Diagnostic
@@ -529,6 +530,8 @@ def run_case(case, actual, defect=None, method=None, lowering=None):
         export_case(case, actual, mode, rec, method)
     elif family == "RejectedExecution":
         rejection_case(value, actual, rec)
+    elif family == "AlphaCapture":
+        alpha_case(value, actual, rec)
     elif family == "NamedAxes":
         x = torch.randn(2, 3)
         t = tensor_type(x)
@@ -664,6 +667,9 @@ def rejection_case(value, actual, rec):
                 "UnknownCapture": "unsupported-operation",
                 "WrongRank": "input-shape",
                 "WrongDtype": "input-type",
+                "FloorDivision": "unsupported-operation",
+                "InplaceActivation": "unsupported-mutation",
+                "TruthyInplaceActivation": "unsupported-mutation",
             }[kind],
         )
         return
@@ -684,6 +690,15 @@ def rejection_case(value, actual, rec):
                 return torch.fft.fft(x)
 
         rec.add("diagnostic", error_code(lambda: capture(Model(), (torch.ones(2),))))
+    elif kind in ("FloorDivision", "InplaceActivation", "TruthyInplaceActivation"):
+        rec.add(
+            "diagnostic",
+            error_code(
+                lambda: capture(
+                    KeywordRefused(kind), (torch.randn(2, 3), torch.randn(2, 3) + 3)
+                )
+            ),
+        )
     else:
         x = torch.zeros(2, 3)
         g = graph(dict(x=x), [op("y", "relu", [r("x")])], r("y"))
@@ -694,6 +709,67 @@ def rejection_case(value, actual, rec):
                 lambda: model(torch.zeros(3, 3) if kind == "WrongRank" else x.double())
             ),
         )
+
+
+class KeywordRefused(nn.Module):
+    """A call whose keyword argument fx capture must refuse (TL-75)."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+
+    def forward(self, a, b):
+        if self.kind == "FloorDivision":
+            return torch.div(a, b, rounding_mode="floor")
+        h = a * 2
+        nn.functional.relu(h, inplace=1 if self.kind == "TruthyInplaceActivation" else True)
+        return h
+
+
+class Scaled(nn.Module):
+    """add or sub whose call passes alpha (TL-75)."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+
+    def forward(self, a, b):
+        if self.kind == "ScaledAdd":
+            return torch.add(a, b, alpha=2)
+        if self.kind == "ScaledSub":
+            return torch.sub(a, b, alpha=3)
+        if self.kind == "ScaledAddScalar":
+            return torch.add(a, 2.0, alpha=3) * b
+        return torch.add(a, b, alpha=1) * torch.sub(a, b, alpha=1)
+
+
+def alpha_case(value, actual, rec):
+    """Capture through the case's method and run on the expanded lowering. A
+    refusal is observed as its diagnostic code; a run as its outputs,
+    gradients and the fact completed:True."""
+    kind = name(value.arithmetic)
+    method = {
+        "FxCapture": "fx",
+        "ExportCapture": "export",
+        "CoreAtenCapture": "core_aten",
+    }[name(value.method)]
+    original = Scaled(kind)
+    xs = tuple(
+        torch.randn(2, 3, dtype=torch.float64, requires_grad=True) for _ in range(2)
+    )
+    if not actual:
+        if kind != "UnitAlpha":
+            rec.add("diagnostic", "unsupported-operation")
+            return
+        model = original
+    else:
+        try:
+            model = compiled(capture(original, xs, method=method), "expanded")
+        except Diagnostic as error:
+            rec.add("diagnostic", error.code)
+            return
+    snapshot(rec, model, xs)
+    rec.add("completed", True)
 
 
 class DataDependent(nn.Module):
@@ -1073,6 +1149,10 @@ def mutation_case(defect):
         )
     if kind == "BiasedVariance":
         return D.BatchState(D.Expanded())
+    if kind == "DropAlpha":
+        return D.AlphaCapture(
+            D.AlphaCase(arithmetic=D.ScaledAdd(), method=D.FxCapture())
+        )
     return D.ControlExecution(D.Expanded())
 
 
@@ -1098,9 +1178,20 @@ def mutated(defect):
             )
         return result
 
+    capturing = sys.modules["tensorloom.capture"]
+    keywords = capturing.signature
+
+    def dropped_alpha(*args):
+        operation, operands, attrs, *rest = keywords(*args)
+        if operation in ("add", "sub"):
+            attrs = {k: v for k, v in attrs.items() if k != "alpha"}
+        return (operation, operands, attrs, *rest)
+
     context = (
         patch.object(kernels, "execute", reversed_mask)
         if kind == "ReverseMask"
+        else patch.object(capturing, "signature", dropped_alpha)
+        if kind == "DropAlpha"
         else patch.object(kernels, "batch_expanded", biased)
         if kind == "BiasedVariance"
         else nullcontext()

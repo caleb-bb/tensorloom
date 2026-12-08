@@ -3,6 +3,96 @@ defmodule Tensorloom.MatrixShape do
   defstruct [:rows, :cols]
 end
 
+defmodule Tensorloom.AttributeLaw.Addition do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.Subtraction do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.NoRounding do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.FloorRounding do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.TruncRounding do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.ScaledOperation do
+  @moduledoc false
+  defstruct [:arithmetic, :alpha]
+end
+
+defmodule Tensorloom.AttributeLaw.Scaled do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.AttributeLaw.Rounded do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.AttributeLaw.InPlace do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceFalse do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceTrue do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceZero do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceOne do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceTwo do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.RootRegion do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.CallRegion do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.AttributeProbe do
+  @moduledoc false
+  defstruct [:attribute, :placement]
+end
+
+defmodule Tensorloom.AttributeLaw.IgnoreAlpha do
+  @moduledoc false
+  defstruct []
+end
+
 defmodule Tensorloom.LawAdapters do
   @moduledoc "Native bindings exercise public graph APIs; exact reference functions live in LawSpec (ref:DEC-contract-names)."
   alias Tensorloom, as: P
@@ -59,6 +149,83 @@ defmodule Tensorloom.LawAdapters do
   def join(a, b) do
     Tensorloom.Topology.join("joined", "sub", [P.literal(a), P.literal(b)])["args"]
     |> Enum.map(& &1["lit"])
+  end
+
+  alias Tensorloom.AttributeLaw, as: A
+
+  # TL-75. The outcome of validating the probe's graph, as the law states it.
+  def validate_attribute(probe), do: attribute_outcome(probe, &P.validate/1)
+
+  # The pipeline above with validation replaced by a defective wrapper.
+  def mutant_validate_attribute(%A.IgnoreAlpha{}, probe),
+    do: attribute_outcome(probe, &ignoring_alpha/1)
+
+  # IgnoreAlpha: validation that ignores alpha on add and sub, at any depth.
+  defp ignoring_alpha(graph), do: P.validate(without_alpha(graph))
+
+  defp without_alpha(graph) do
+    Map.update!(graph, "ops", fn ops ->
+      Enum.map(ops, fn op ->
+        op = Map.update(op, "regions", %{}, &Map.new(&1, fn {k, r} -> {k, without_alpha(r)} end))
+
+        if op["op"] in ["add", "sub"],
+          do: Map.update(op, "attrs", %{}, &Map.delete(&1, "alpha")),
+          else: op
+      end)
+    end)
+  end
+
+  defp attribute_outcome(%A.AttributeProbe{attribute: attribute, placement: placement}, validate) do
+    case validate.(attribute_graph(attribute, placement)) do
+      {:ok, _} -> "accepted"
+      {:error, [%{op: op, code: code} | _]} -> "refused:#{op}:#{code}"
+    end
+  end
+
+  defp attribute_op(%A.Scaled{value: %A.ScaledOperation{arithmetic: arithmetic, alpha: alpha}}) do
+    name = if match?(%A.Addition{}, arithmetic), do: "add", else: "sub"
+    {name, 2, %{"alpha" => alpha}}
+  end
+
+  defp attribute_op(%A.Rounded{value: rounding}) do
+    mode =
+      case rounding do
+        %A.NoRounding{} -> nil
+        %A.FloorRounding{} -> "floor"
+        %A.TruncRounding{} -> "trunc"
+      end
+
+    {"div", 2, %{"rounding_mode" => mode}}
+  end
+
+  defp attribute_op(%A.InPlace{value: setting}) do
+    inplace =
+      case setting do
+        %A.InPlaceFalse{} -> false
+        %A.InPlaceTrue{} -> true
+        %A.InPlaceZero{} -> 0
+        %A.InPlaceOne{} -> 1
+        %A.InPlaceTwo{} -> 2
+      end
+
+    {"relu", 1, %{"inplace" => inplace}}
+  end
+
+  defp attribute_graph(attribute, placement) do
+    {name, arity, attrs} = attribute_op(attribute)
+    t = P.tensor([2, 3])
+    inputs = [P.input("a", t), P.input("b", t)]
+    y = P.op("y", name, Enum.take([P.ref("a"), P.ref("b")], arity), attrs)
+
+    case placement do
+      %A.RootRegion{} ->
+        P.graph(inputs, [y], P.ref("y"))
+
+      %A.CallRegion{} ->
+        body = P.graph(inputs, [y], P.ref("y"))
+        call = P.op("c", "call", [P.ref("a"), P.ref("b")], %{}, %{"body" => body})
+        P.graph(inputs, [call], P.ref("c"))
+    end
   end
 
   def resolve_independent(a, b) do

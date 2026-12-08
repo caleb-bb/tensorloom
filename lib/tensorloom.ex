@@ -145,6 +145,7 @@ defmodule Tensorloom do
           end
         end
 
+        attribute!(op)
         storage = fn value -> Map.get(value_cap(value, env), :storage) end
 
         if op["op"] == "copy_buffer" and storage.(hd(args)) != "buffer",
@@ -311,6 +312,27 @@ defmodule Tensorloom do
     catch
       {:diagnostic, id, code, msg} -> {:error, [%{op: id, code: code, message: msg}]}
       {:shape, msg} -> {:error, [%{op: "shape", code: "shape-error", message: msg}]}
+    end
+  end
+
+  # Attributes that change an operation's value but that no kernel honours
+  # (TL-75). add and sub stay plain addition and subtraction.
+  defp attribute!(op) do
+    attrs = op["attrs"] || %{}
+
+    cond do
+      op["op"] in ["add", "sub"] and Map.get(attrs, "alpha", 1) != 1 ->
+        error(op["id"], "#{op["op"]} supports no alpha other than 1", "unsupported-operation")
+
+      op["op"] == "div" and Map.get(attrs, "rounding_mode") != nil ->
+        error(op["id"], "div supports no rounding_mode", "unsupported-operation")
+
+      # Python reads any value but None, False and 0 as true: inplace=1 writes.
+      op["op"] == "relu" and Map.get(attrs, "inplace") not in [nil, false, 0] ->
+        error(op["id"], "in-place relu writes its input", "unsupported-mutation")
+
+      true ->
+        :ok
     end
   end
 

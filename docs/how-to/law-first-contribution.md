@@ -182,7 +182,7 @@ so the two runs share it. Each witness is a `ConformanceCase`, and the
 conformance law checks every `ConformanceCase`, so each witness is also shown
 to pass without its defect.
 
-The defect is injected in one of two ways:
+The defect is injected in one of three ways:
 
 - **Patch a kernel for the call.** `mutated` defines a wrapper that calls the
   real function and corrupts its arguments or result, and installs it with
@@ -193,12 +193,20 @@ The defect is injected in one of two ways:
   That code edits the generated source before loading it: `compiled()` does so
   for `DuplicateParameter`, and `control_case()` for `ExecuteBothBranches`.
   `mutated` itself never sees the source.
+- **Patch capture for the call.** When the defect is in what capture
+  records rather than in how a kernel runs, `mutated` wraps a function of
+  `tensorloom.capture` with `unittest.mock.patch.object`, as for a kernel,
+  and corrupts what it returns. `DropAlpha` wraps `capture.signature`, which
+  turns a captured call's keywords into attributes, and deletes `alpha`, so
+  the graph records a plain `add` where capture should refuse. Its witness
+  is a refusal, which is why the conformance file also states that a mutant
+  whose witness is a refusal runs to completion.
 
 `Mutation` and its law target the conformance law only. To add a mutation of
 that law: in step 1, with the law, add a constructor to `Mutation`, define it
 in `law_domain.py` and bind it in `python/lawspec.edn`. After the
 implementation, give it a witness in `mutation_case` and inject it in one of
-the two ways above: a kernel patch goes in `mutated`; a source rewrite goes in
+the three ways above: a kernel or capture patch goes in `mutated`; a source rewrite goes in
 the code that builds the witness's module, such as `compiled()` or
 `control_case()`. The existing law's title, "deliberate compiler defects
 violate observable conformance", predates the titling rule above and is not

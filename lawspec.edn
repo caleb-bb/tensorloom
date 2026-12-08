@@ -4,14 +4,53 @@
  :language-profile "1.0-rc.2"
  :verification {:layers [:examples :property :exhaustive]}
  :generation {:cases 50 :max-attempts 10000 :max-shrinks 1000 :exhaustive-limit 4096}
- :sources ["laws/shapes.lawspec" "laws/graphs.lawspec" "laws/tolerance.lawspec"]
+ :sources ["laws/shapes.lawspec" "laws/graphs.lawspec" "laws/attributes.lawspec" "laws/tolerance.lawspec"]
  :inputs ["lib" "python/tensorloom" "priv/operations.json"]
  :targets [{:language :elixir :root "." :source-dir "generated/elixir"
    :native-bindings {
     :types [{:type "tensorloom.shapes::type::Matrix"
       :native ["Tensorloom" "MatrixShape"]
       :constructors [{:constructor "Matrix" :native ["Tensorloom" "MatrixShape"] :style "record"
-        :fields [{:field "rows" :native "rows"} {:field "cols" :native "cols"}]}]}]
+        :fields [{:field "rows" :native "rows"} {:field "cols" :native "cols"}]}]}
+     {:type "tensorloom.attributes::type::Arithmetic"
+      :native ["Tensorloom" "AttributeLaw" "Arithmetic"]
+      :constructors [{:constructor "Addition" :native ["Tensorloom" "AttributeLaw" "Addition"] :style "unit" :fields []}
+        {:constructor "Subtraction" :native ["Tensorloom" "AttributeLaw" "Subtraction"] :style "unit" :fields []}]}
+     {:type "tensorloom.attributes::type::Rounding"
+      :native ["Tensorloom" "AttributeLaw" "Rounding"]
+      :constructors [{:constructor "NoRounding" :native ["Tensorloom" "AttributeLaw" "NoRounding"] :style "unit" :fields []}
+        {:constructor "FloorRounding" :native ["Tensorloom" "AttributeLaw" "FloorRounding"] :style "unit" :fields []}
+        {:constructor "TruncRounding" :native ["Tensorloom" "AttributeLaw" "TruncRounding"] :style "unit" :fields []}]}
+     {:type "tensorloom.attributes::type::InPlaceValue"
+      :native ["Tensorloom" "AttributeLaw" "InPlaceValue"]
+      :constructors [{:constructor "InPlaceFalse" :native ["Tensorloom" "AttributeLaw" "InPlaceFalse"] :style "unit" :fields []}
+        {:constructor "InPlaceTrue" :native ["Tensorloom" "AttributeLaw" "InPlaceTrue"] :style "unit" :fields []}
+        {:constructor "InPlaceZero" :native ["Tensorloom" "AttributeLaw" "InPlaceZero"] :style "unit" :fields []}
+        {:constructor "InPlaceOne" :native ["Tensorloom" "AttributeLaw" "InPlaceOne"] :style "unit" :fields []}
+        {:constructor "InPlaceTwo" :native ["Tensorloom" "AttributeLaw" "InPlaceTwo"] :style "unit" :fields []}]}
+     {:type "tensorloom.attributes::type::ScaledOperation"
+      :native ["Tensorloom" "AttributeLaw" "ScaledOperation"]
+      :constructors [{:constructor "ScaledOperation" :native ["Tensorloom" "AttributeLaw" "ScaledOperation"] :style "record"
+        :fields [{:field "arithmetic" :native "arithmetic"} {:field "alpha" :native "alpha"}]}]}
+     {:type "tensorloom.attributes::type::Attribute"
+      :native ["Tensorloom" "AttributeLaw" "Attribute"]
+      :constructors [{:constructor "Scaled" :native ["Tensorloom" "AttributeLaw" "Scaled"] :style "variant"
+        :fields [{:field "value" :native "value"}]}
+        {:constructor "Rounded" :native ["Tensorloom" "AttributeLaw" "Rounded"] :style "variant"
+        :fields [{:field "value" :native "value"}]}
+        {:constructor "InPlace" :native ["Tensorloom" "AttributeLaw" "InPlace"] :style "variant"
+        :fields [{:field "value" :native "value"}]}]}
+     {:type "tensorloom.attributes::type::Placement"
+      :native ["Tensorloom" "AttributeLaw" "Placement"]
+      :constructors [{:constructor "RootRegion" :native ["Tensorloom" "AttributeLaw" "RootRegion"] :style "unit" :fields []}
+        {:constructor "CallRegion" :native ["Tensorloom" "AttributeLaw" "CallRegion"] :style "unit" :fields []}]}
+     {:type "tensorloom.attributes::type::AttributeProbe"
+      :native ["Tensorloom" "AttributeLaw" "AttributeProbe"]
+      :constructors [{:constructor "AttributeProbe" :native ["Tensorloom" "AttributeLaw" "AttributeProbe"] :style "record"
+        :fields [{:field "attribute" :native "attribute"} {:field "placement" :native "placement"}]}]}
+     {:type "tensorloom.attributes::type::AttributeDefect"
+      :native ["Tensorloom" "AttributeLaw" "AttributeDefect"]
+      :constructors [{:constructor "IgnoreAlpha" :native ["Tensorloom" "AttributeLaw" "IgnoreAlpha"] :style "unit" :fields []}]}]
     :functions [
       {:declaration "tensorloom.shapes::broadcastExtent" :native ["Tensorloom" "LawAdapters" "broadcast_extent"]}
       {:declaration "tensorloom.shapes::transposeShape" :native ["Tensorloom" "LawAdapters" "transpose_shape"]}
@@ -24,4 +63,6 @@
       {:declaration "tensorloom.graphs::rewrites" :native ["Tensorloom" "LawAdapters" "rewrites"]}
       {:declaration "tensorloom.graphs::permutation" :native ["Tensorloom" "LawAdapters" "permutation"]}
       {:declaration "tensorloom.graphs::join" :native ["Tensorloom" "LawAdapters" "join"]}
-      {:declaration "tensorloom.graphs::resolveIndependent" :native ["Tensorloom" "LawAdapters" "resolve_independent"]}]}}]}
+      {:declaration "tensorloom.graphs::resolveIndependent" :native ["Tensorloom" "LawAdapters" "resolve_independent"]}
+      {:declaration "tensorloom.attributes::validateAttribute" :native ["Tensorloom" "LawAdapters" "validate_attribute"]}
+      {:declaration "tensorloom.attributes::mutantValidateAttribute" :native ["Tensorloom" "LawAdapters" "mutant_validate_attribute"]}]}}]}
