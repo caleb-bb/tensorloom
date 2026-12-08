@@ -130,15 +130,16 @@ ExecuteBothBranches = make_dataclass(
 DropAlpha = make_dataclass("DropAlpha", [], bases=(Mutation,), frozen=True)
 
 
-class ScaledArithmetic:
+class AlphaArithmetic:
     pass
 
 
-ScaledAdd = make_dataclass("ScaledAdd", [], bases=(ScaledArithmetic,), frozen=True)
-ScaledSub = make_dataclass("ScaledSub", [], bases=(ScaledArithmetic,), frozen=True)
+ScaledAdd = make_dataclass("ScaledAdd", [], bases=(AlphaArithmetic,), frozen=True)
+ScaledSub = make_dataclass("ScaledSub", [], bases=(AlphaArithmetic,), frozen=True)
 ScaledAddScalar = make_dataclass(
-    "ScaledAddScalar", [], bases=(ScaledArithmetic,), frozen=True
+    "ScaledAddScalar", [], bases=(AlphaArithmetic,), frozen=True
 )
+UnitAlpha = make_dataclass("UnitAlpha", [], bases=(AlphaArithmetic,), frozen=True)
 
 
 class CaptureMethod:
@@ -220,10 +221,8 @@ ExpansionCase = make_dataclass(
 ImportCase = make_dataclass(
     "ImportCase", [("library", object), ("lowering", object)], frozen=True
 )
-ScaledCase = make_dataclass(
-    "ScaledCase",
-    [("arithmetic", object), ("method", object), ("lowering", object)],
-    frozen=True,
+AlphaCase = make_dataclass(
+    "AlphaCase", [("arithmetic", object), ("method", object)], frozen=True
 )
 ShapeCase = make_dataclass(
     "ShapeCase",
@@ -313,8 +312,8 @@ FrozenState = make_dataclass("FrozenState", [], bases=(ConformanceCase,), frozen
 CoreAtenExecution = make_dataclass(
     "CoreAtenExecution", [("value", object)], bases=(ConformanceCase,), frozen=True
 )
-ScaledExecution = make_dataclass(
-    "ScaledExecution", [("value", object)], bases=(ConformanceCase,), frozen=True
+AlphaCapture = make_dataclass(
+    "AlphaCapture", [("value", object)], bases=(ConformanceCase,), frozen=True
 )
 
 

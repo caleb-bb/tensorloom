@@ -529,8 +529,8 @@ def run_case(case, actual, defect=None, method=None, lowering=None):
         export_case(case, actual, mode, rec, method)
     elif family == "RejectedExecution":
         rejection_case(value, actual, rec)
-    elif family == "ScaledExecution":
-        scaled_case(value, actual, rec, mode)
+    elif family == "AlphaCapture":
+        alpha_case(value, actual, rec)
     elif family == "NamedAxes":
         x = torch.randn(2, 3)
         t = tensor_type(x)
@@ -725,7 +725,7 @@ class KeywordRefused(nn.Module):
 
 
 class Scaled(nn.Module):
-    """add or sub whose captured call carries alpha != 1 (TL-75)."""
+    """add or sub whose call passes alpha (TL-75)."""
 
     def __init__(self, kind):
         super().__init__()
@@ -736,23 +736,38 @@ class Scaled(nn.Module):
             return torch.add(a, b, alpha=2)
         if self.kind == "ScaledSub":
             return torch.sub(a, b, alpha=3)
-        return torch.add(a, 2.0, alpha=3) * b
+        if self.kind == "ScaledAddScalar":
+            return torch.add(a, 2.0, alpha=3) * b
+        return torch.add(a, b, alpha=1) * torch.sub(a, b, alpha=1)
 
 
-def scaled_case(value, actual, rec, mode):
+def alpha_case(value, actual, rec):
+    """Capture through the case's method and run on the expanded lowering. A
+    refusal is observed as its diagnostic code; a run as its outputs,
+    gradients and the fact completed:True."""
+    kind = name(value.arithmetic)
     method = {
         "FxCapture": "fx",
         "ExportCapture": "export",
         "CoreAtenCapture": "core_aten",
     }[name(value.method)]
-    original = Scaled(name(value.arithmetic))
+    original = Scaled(kind)
     xs = tuple(
         torch.randn(2, 3, dtype=torch.float64, requires_grad=True) for _ in range(2)
     )
-    model = (
-        compiled(capture(original, xs, method=method), mode) if actual else original
-    )
+    if not actual:
+        if kind != "UnitAlpha":
+            rec.add("diagnostic", "unsupported-operation")
+            return
+        model = original
+    else:
+        try:
+            model = compiled(capture(original, xs, method=method), "expanded")
+        except Diagnostic as error:
+            rec.add("diagnostic", error.code)
+            return
     snapshot(rec, model, xs)
+    rec.add("completed", True)
 
 
 class DataDependent(nn.Module):

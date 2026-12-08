@@ -456,10 +456,10 @@
 "NegativeInfinity"]
 :style "unit"
 :fields []}]}
-{:type "tensorloom_contracts.conformance::type::ScaledArithmetic"
+{:type "tensorloom_contracts.conformance::type::AlphaArithmetic"
 :native ["tensorloom"
 "law_domain"
-"ScaledArithmetic"]
+"AlphaArithmetic"]
 :constructors [{:constructor "ScaledAdd"
 :native ["tensorloom"
 "law_domain"
@@ -476,6 +476,12 @@
 :native ["tensorloom"
 "law_domain"
 "ScaledAddScalar"]
+:style "unit"
+:fields []}
+{:constructor "UnitAlpha"
+:native ["tensorloom"
+"law_domain"
+"UnitAlpha"]
 :style "unit"
 :fields []}]}
 {:type "tensorloom_contracts.conformance::type::CaptureMethod"
@@ -500,21 +506,19 @@
 "CoreAtenCapture"]
 :style "unit"
 :fields []}]}
-{:type "tensorloom_contracts.conformance::type::ScaledCase"
+{:type "tensorloom_contracts.conformance::type::AlphaCase"
 :native ["tensorloom"
 "law_domain"
-"ScaledCase"]
-:constructors [{:constructor "ScaledCase"
+"AlphaCase"]
+:constructors [{:constructor "AlphaCase"
 :native ["tensorloom"
 "law_domain"
-"ScaledCase"]
+"AlphaCase"]
 :style "record"
 :fields [{:field "arithmetic"
 :native "arithmetic"}
 {:field "method"
-:native "method"}
-{:field "lowering"
-:native "lowering"}]}]}
+:native "method"}]}]}
 {:type "tensorloom_contracts.conformance::type::KernelCase"
 :native ["tensorloom"
 "law_domain"
@@ -1116,10 +1120,10 @@
 :style "variant"
 :fields [{:field "value"
 :native "value"}]}
-{:constructor "ScaledExecution"
+{:constructor "AlphaCapture"
 :native ["tensorloom"
 "law_domain"
-"ScaledExecution"]
+"AlphaCapture"]
 :style "variant"
 :fields [{:field "value"
 :native "value"}]}]}]
