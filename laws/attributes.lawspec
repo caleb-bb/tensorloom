@@ -9,7 +9,9 @@ unit tensorloom.attributes
 -- infer, so it covers captured and hand-built graphs alike.
 --   Scaled    add or sub with attribute alpha; refused unless alpha = 1
 --   Rounded   div with attribute rounding_mode; refused unless it is null
---   InPlace   relu with attribute inplace; refused when it is true
+--   InPlace   relu with attribute inplace; refused unless Python reads it as
+--             false: false and 0 are accepted, true and every other integer
+--             are refused, as F.relu(x, inplace=1) writes in place
 refinement Coefficient is (n of type Integer where n >= -3 and n <= 3) end refinement
 
 type Arithmetic is one of
@@ -23,6 +25,14 @@ type Rounding is one of
   | TruncRounding
 end type
 
+type InPlaceValue is one of
+  | InPlaceFalse
+  | InPlaceTrue
+  | InPlaceZero
+  | InPlaceOne
+  | InPlaceTwo
+end type
+
 type ScaledOperation is a record{
   arithmetic of type Arithmetic
   alpha of type Coefficient
@@ -32,7 +42,7 @@ end type
 type Attribute is one of
   | Scaled of type ScaledOperation
   | Rounded of type Rounding
-  | InPlace of type Bool
+  | InPlace of type InPlaceValue
 end type
 
 -- Where the operation, whose ID is y, sits: in the root region, or in the
@@ -69,8 +79,14 @@ function attributeModel (probe of type AttributeProbe) -> Text is
         when FloorRounding then "refused:y:unsupported-operation"
         when TruncRounding then "refused:y:unsupported-operation"
       end case
-    when InPlace b then
-      if b then "refused:y:unsupported-mutation" else "accepted" end if
+    when InPlace v then
+      first matching case of v:
+        when InPlaceFalse then "accepted"
+        when InPlaceZero then "accepted"
+        when InPlaceTrue then "refused:y:unsupported-mutation"
+        when InPlaceOne then "refused:y:unsupported-mutation"
+        when InPlaceTwo then "refused:y:unsupported-mutation"
+      end case
   end case
 end function
 

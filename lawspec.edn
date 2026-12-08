@@ -21,6 +21,13 @@
       :constructors [{:constructor "NoRounding" :native ["Tensorloom" "AttributeLaw" "NoRounding"] :style "unit" :fields []}
         {:constructor "FloorRounding" :native ["Tensorloom" "AttributeLaw" "FloorRounding"] :style "unit" :fields []}
         {:constructor "TruncRounding" :native ["Tensorloom" "AttributeLaw" "TruncRounding"] :style "unit" :fields []}]}
+     {:type "tensorloom.attributes::type::InPlaceValue"
+      :native ["Tensorloom" "AttributeLaw" "InPlaceValue"]
+      :constructors [{:constructor "InPlaceFalse" :native ["Tensorloom" "AttributeLaw" "InPlaceFalse"] :style "unit" :fields []}
+        {:constructor "InPlaceTrue" :native ["Tensorloom" "AttributeLaw" "InPlaceTrue"] :style "unit" :fields []}
+        {:constructor "InPlaceZero" :native ["Tensorloom" "AttributeLaw" "InPlaceZero"] :style "unit" :fields []}
+        {:constructor "InPlaceOne" :native ["Tensorloom" "AttributeLaw" "InPlaceOne"] :style "unit" :fields []}
+        {:constructor "InPlaceTwo" :native ["Tensorloom" "AttributeLaw" "InPlaceTwo"] :style "unit" :fields []}]}
      {:type "tensorloom.attributes::type::ScaledOperation"
       :native ["Tensorloom" "AttributeLaw" "ScaledOperation"]
       :constructors [{:constructor "ScaledOperation" :native ["Tensorloom" "AttributeLaw" "ScaledOperation"] :style "record"

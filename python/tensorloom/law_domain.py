@@ -113,6 +113,9 @@ FloorDivision = make_dataclass("FloorDivision", [], bases=(Rejection,), frozen=T
 InplaceActivation = make_dataclass(
     "InplaceActivation", [], bases=(Rejection,), frozen=True
 )
+TruthyInplaceActivation = make_dataclass(
+    "TruthyInplaceActivation", [], bases=(Rejection,), frozen=True
+)
 
 
 class Mutation:

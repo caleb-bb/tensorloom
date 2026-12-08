@@ -272,6 +272,12 @@
 "law_domain"
 "InplaceActivation"]
 :style "unit"
+:fields []}
+{:constructor "TruthyInplaceActivation"
+:native ["tensorloom"
+"law_domain"
+"TruthyInplaceActivation"]
+:style "unit"
 :fields []}]}
 {:type "tensorloom_contracts.conformance::type::Mutation"
 :native ["tensorloom"

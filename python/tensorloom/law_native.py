@@ -669,6 +669,7 @@ def rejection_case(value, actual, rec):
                 "WrongDtype": "input-type",
                 "FloorDivision": "unsupported-operation",
                 "InplaceActivation": "unsupported-mutation",
+                "TruthyInplaceActivation": "unsupported-mutation",
             }[kind],
         )
         return
@@ -689,7 +690,7 @@ def rejection_case(value, actual, rec):
                 return torch.fft.fft(x)
 
         rec.add("diagnostic", error_code(lambda: capture(Model(), (torch.ones(2),))))
-    elif kind in ("FloorDivision", "InplaceActivation"):
+    elif kind in ("FloorDivision", "InplaceActivation", "TruthyInplaceActivation"):
         rec.add(
             "diagnostic",
             error_code(
@@ -721,7 +722,7 @@ class KeywordRefused(nn.Module):
         if self.kind == "FloorDivision":
             return torch.div(a, b, rounding_mode="floor")
         h = a * 2
-        nn.functional.relu(h, inplace=True)
+        nn.functional.relu(h, inplace=1 if self.kind == "TruthyInplaceActivation" else True)
         return h
 
 

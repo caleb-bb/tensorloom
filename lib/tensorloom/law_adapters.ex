@@ -48,6 +48,31 @@ defmodule Tensorloom.AttributeLaw.InPlace do
   defstruct [:value]
 end
 
+defmodule Tensorloom.AttributeLaw.InPlaceFalse do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceTrue do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceZero do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceOne do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.AttributeLaw.InPlaceTwo do
+  @moduledoc false
+  defstruct []
+end
+
 defmodule Tensorloom.AttributeLaw.RootRegion do
   @moduledoc false
   defstruct []
@@ -173,7 +198,18 @@ defmodule Tensorloom.LawAdapters do
     {"div", 2, %{"rounding_mode" => mode}}
   end
 
-  defp attribute_op(%A.InPlace{value: inplace}), do: {"relu", 1, %{"inplace" => inplace}}
+  defp attribute_op(%A.InPlace{value: setting}) do
+    inplace =
+      case setting do
+        %A.InPlaceFalse{} -> false
+        %A.InPlaceTrue{} -> true
+        %A.InPlaceZero{} -> 0
+        %A.InPlaceOne{} -> 1
+        %A.InPlaceTwo{} -> 2
+      end
+
+    {"relu", 1, %{"inplace" => inplace}}
+  end
 
   defp attribute_graph(attribute, placement) do
     {name, arity, attrs} = attribute_op(attribute)

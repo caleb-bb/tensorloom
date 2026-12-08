@@ -58,10 +58,11 @@ type ImportedLibrary is one of
 end type
 
 -- Models or inputs Tensorloom must refuse with a named diagnostic. The last
--- two are captured through method fx, which records a keyword argument that
+-- three are captured through method fx, which records a keyword argument that
 -- no kernel honours; validation refuses it (TL-75):
---   FloorDivision      torch.div with rounding_mode="floor"
---   InplaceActivation  F.relu with inplace=True on an intermediate value
+--   FloorDivision         torch.div with rounding_mode="floor"
+--   InplaceActivation     F.relu with inplace=True on an intermediate value
+--   TruthyInplaceActivation  the same with inplace=1, which also writes
 type Rejection is one of
   | DynamicCapture
   | UnknownCapture
@@ -69,6 +70,7 @@ type Rejection is one of
   | WrongDtype
   | FloorDivision
   | InplaceActivation
+  | TruthyInplaceActivation
 end type
 
 type Mutation is one of

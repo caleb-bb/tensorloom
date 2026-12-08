@@ -327,7 +327,8 @@ defmodule Tensorloom do
       op["op"] == "div" and Map.get(attrs, "rounding_mode") != nil ->
         error(op["id"], "div supports no rounding_mode", "unsupported-operation")
 
-      op["op"] == "relu" and Map.get(attrs, "inplace") == true ->
+      # Python reads any value but None, False and 0 as true: inplace=1 writes.
+      op["op"] == "relu" and Map.get(attrs, "inplace") not in [nil, false, 0] ->
         error(op["id"], "in-place relu writes its input", "unsupported-mutation")
 
       true ->
