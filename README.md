@@ -100,7 +100,7 @@ mix test
 
 Verification checks definitions, regenerates and executes both LawSpec components,
 then lists Canon review status and runs Canon validation directly. The supported
-profile currently has 274 Elixir LawSpec cases and 732 Python cases; `mix test` also runs the authored
+profile currently has 280 Elixir LawSpec cases and 734 Python cases; `mix test` also runs the authored
 ExUnit tests. Reports are written to ignored `artifacts/` and `.lawspec/` folders.
 Verification runs fresh tests by default. `npm run verify -- --cached` lets
 LawSpec reuse current evidence; changed inputs still require execution.
