@@ -12,13 +12,38 @@ type Matrix is a record
 }
 end type
 
+-- TL-05. The axis a shape rule selects, and the target shapes a reshape may
+-- ask for. The adapters fixed both before TL-05, so "reshape preserves exact
+-- element counts" only ever checked flattening and "slicing clips at the axis
+-- boundary" only ever checked a slice of the second axis from zero. Both laws
+-- keep their titles and take the choice from the law instead.
+type Axis is one of
+  | Rows
+  | Columns
+end type
+
+-- Every target holds the matrix's element count.
+--   FlatAxis      one axis of every element
+--   Transposed    the two extents exchanged
+--   RowVector     one row of every element
+--   ColumnVector  one column of every element
+--   InferredRows  the column count and a row count reshape must derive from
+--                 the element count
+type ReshapeTarget is one of
+  | FlatAxis
+  | Transposed
+  | RowVector
+  | ColumnVector
+  | InferredRows
+end type
+
 broadcastExtent of type Extent -> Extent -> Integer
 transposeShape of type Matrix -> List Whole
 matmulShape of type Matrix -> Extent -> List Whole
-reshapeShape of type Matrix -> List Whole
+reshapeShape of type Matrix -> ReshapeTarget -> List Whole
 concatenateShape of type Matrix -> Extent -> List Whole
 reduceShape of type Matrix -> List Whole
-sliceShape of type Matrix -> Extent -> List Whole
+sliceShape of type Matrix -> Axis -> Extent -> Extent -> List Whole
 
 function broadcastModel (a of type Extent) (b of type Extent) -> Integer is
   if a = b then a else if a = 1 then b else if b = 1 then a else -1 end if
@@ -29,9 +54,26 @@ function transposeModel (s of type Matrix) -> List Whole is
     when Matrix record{rows = r, cols = c} then [c,r]
   end case
 end function
-function productModel (s of type Matrix) -> List Whole is
+function reshapeModel (s of type Matrix) (target of type ReshapeTarget) -> List
+  Whole is
   first matching case of s:
-    when Matrix record{rows = r, cols = c} then [r*c]
+    when Matrix record{rows = r, cols = c} then
+      first matching case of target:
+        when FlatAxis then [r*c]
+        when Transposed then [c,r]
+        when RowVector then [1,r*c]
+        when ColumnVector then [r*c,1]
+        when InferredRows then [r,c]
+      end case
+  end case
+end function
+-- An extent cannot be derived when the rest of the target multiplies to zero,
+-- so that target is defined only for a nonzero column count.
+function reshapeDefined (s of type Matrix) (target of type ReshapeTarget) ->
+  Bool is
+  first matching case of target:
+    when InferredRows then s.cols > 0
+    when _ then true
   end case
 end function
 function matmulModel (s of type Matrix) (n of type Extent) -> List Whole is
@@ -49,10 +91,18 @@ function reduceModel (s of type Matrix) -> List Whole is
     when Matrix record{rows = r, cols = c} then [r]
   end case
 end function
-function sliceModel (s of type Matrix) (n of type Extent) -> List Whole is
-  first matching case of s:
-    when Matrix record{rows = r, cols = c} then [r, if n < c then n else c
-      end if]
+-- slice clamps both bounds to the axis extent and keeps what lies between.
+function clipped (extent of type Extent) (start of type Extent) (stop of type
+  Extent) -> Whole is
+  if stop <= start then 0 else if start >= extent then 0 else
+    if stop < extent then stop - start else extent - start end if
+  end if end if
+end function
+function sliceModel (s of type Matrix) (axis of type Axis) (start of type
+  Extent) (stop of type Extent) -> List Whole is
+  first matching case of axis:
+    when Rows then [clipped s.rows start stop, s.cols]
+    when Columns then [s.rows, clipped s.cols start stop]
   end case
 end function
 
@@ -79,8 +129,15 @@ law "|matmul derives outer dimensions| is
       must be matmulModel s n end for all end definition
 end law
 law "|reshape preserves exact element counts| is
-  definition: for all (s of type Matrix) => reshapeShape s must be productModel
-      s end for all end definition
+  definition: for all (s of type Matrix) (target of type ReshapeTarget where
+      reshapeDefined s target) => reshapeShape s target must be reshapeModel s
+      target end for all end definition
+  -- The flattening the law ran over before TL-05, and a derived extent.
+  expect reshapeShape s target = out
+  in table (s, target, out):
+    row Matrix record{rows = 2, cols = 3}, FlatAxis, [6]
+    row Matrix record{rows = 2, cols = 3}, InferredRows, [2,3]
+  end table
 end law
 law "|concatenation adds only its selected dimension| is
   definition: for all (s of type Matrix) (n of type Extent) => concatenateShape
@@ -91,7 +148,15 @@ law "|reduction removes exactly its selected dimension| is
     end for all end definition
 end law
 law "|slicing clips at the axis boundary| is
-  definition: for all (s of type Matrix) (n of type Extent) => sliceShape s n
-      must be sliceModel s n end for all end definition
+  definition: for all (s of type Matrix) (axis of type Axis) (start of type
+      Extent) (stop of type Extent) => sliceShape s axis start stop must be
+      sliceModel s axis start stop end for all end definition
+  -- The column slice from zero the law ran over before TL-05, and a slice of
+  -- the other axis that runs past its end.
+  expect sliceShape s axis start stop = out
+  in table (s, axis, start, stop, out):
+    row Matrix record{rows = 2, cols = 3}, Columns, 0, 2, [2,2]
+    row Matrix record{rows = 2, cols = 3}, Rows, 1, 4, [1,3]
+  end table
 end law
 end unit
