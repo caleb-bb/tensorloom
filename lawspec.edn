@@ -50,7 +50,84 @@
         :fields [{:field "attribute" :native "attribute"} {:field "placement" :native "placement"}]}]}
      {:type "tensorloom.attributes::type::AttributeDefect"
       :native ["Tensorloom" "AttributeLaw" "AttributeDefect"]
-      :constructors [{:constructor "IgnoreAlpha" :native ["Tensorloom" "AttributeLaw" "IgnoreAlpha"] :style "unit" :fields []}]}]
+      :constructors [{:constructor "IgnoreAlpha" :native ["Tensorloom" "AttributeLaw" "IgnoreAlpha"] :style "unit" :fields []}]}
+     {:type "tensorloom.shapes::type::Axis"
+      :native ["Tensorloom" "ShapeLaw" "Axis"]
+      :constructors [{:constructor "Rows" :native ["Tensorloom" "ShapeLaw" "Rows"] :style "unit" :fields []}
+        {:constructor "Columns" :native ["Tensorloom" "ShapeLaw" "Columns"] :style "unit" :fields []}]}
+     {:type "tensorloom.shapes::type::ReshapeTarget"
+      :native ["Tensorloom" "ShapeLaw" "ReshapeTarget"]
+      :constructors [{:constructor "FlatAxis" :native ["Tensorloom" "ShapeLaw" "FlatAxis"] :style "unit" :fields []}
+        {:constructor "Transposed" :native ["Tensorloom" "ShapeLaw" "Transposed"] :style "unit" :fields []}
+        {:constructor "RowVector" :native ["Tensorloom" "ShapeLaw" "RowVector"] :style "unit" :fields []}
+        {:constructor "ColumnVector" :native ["Tensorloom" "ShapeLaw" "ColumnVector"] :style "unit" :fields []}
+        {:constructor "InferredRows" :native ["Tensorloom" "ShapeLaw" "InferredRows"] :style "unit" :fields []}]}
+     {:type "tensorloom.graphs::type::UnaryOp"
+      :native ["Tensorloom" "GraphLaw" "UnaryOp"]
+      :constructors [{:constructor "Relu" :native ["Tensorloom" "GraphLaw" "Relu"] :style "unit" :fields []}
+        {:constructor "Neg" :native ["Tensorloom" "GraphLaw" "Neg"] :style "unit" :fields []}
+        {:constructor "Identity" :native ["Tensorloom" "GraphLaw" "Identity"] :style "unit" :fields []}]}
+     {:type "tensorloom.graphs::type::BinaryOp"
+      :native ["Tensorloom" "GraphLaw" "BinaryOp"]
+      :constructors [{:constructor "Add" :native ["Tensorloom" "GraphLaw" "Add"] :style "unit" :fields []}
+        {:constructor "Mul" :native ["Tensorloom" "GraphLaw" "Mul"] :style "unit" :fields []}
+        {:constructor "Maximum" :native ["Tensorloom" "GraphLaw" "Maximum"] :style "unit" :fields []}]}
+     {:type "tensorloom.graphs::type::Step"
+      :native ["Tensorloom" "GraphLaw" "Step"]
+      :constructors [{:constructor "Elementwise" :native ["Tensorloom" "GraphLaw" "Elementwise"] :style "variant"
+        :fields [{:field "value" :native "value"}]}
+        {:constructor "Combine" :native ["Tensorloom" "GraphLaw" "Combine"] :style "variant"
+        :fields [{:field "value" :native "value"}]}
+        {:constructor "Parameter" :native ["Tensorloom" "GraphLaw" "Parameter"] :style "variant"
+        :fields [{:field "value" :native "value"}]}
+        {:constructor "AliasedParameter" :native ["Tensorloom" "GraphLaw" "AliasedParameter"] :style "variant"
+        :fields [{:field "value" :native "value"}]}
+        {:constructor "Nested" :native ["Tensorloom" "GraphLaw" "Nested"] :style "variant"
+        :fields [{:field "value" :native "value"}]}]}
+     {:type "tensorloom.graphs::type::ResultForm"
+      :native ["Tensorloom" "GraphLaw" "ResultForm"]
+      :constructors [{:constructor "Last" :native ["Tensorloom" "GraphLaw" "Last"] :style "unit" :fields []}
+        {:constructor "Pair" :native ["Tensorloom" "GraphLaw" "Pair"] :style "unit" :fields []}
+        {:constructor "Keyed" :native ["Tensorloom" "GraphLaw" "Keyed"] :style "unit" :fields []}]}
+     {:type "tensorloom.graphs::type::Provenance"
+      :native ["Tensorloom" "GraphLaw" "Provenance"]
+      :constructors [{:constructor "NoProvenance" :native ["Tensorloom" "GraphLaw" "NoProvenance"] :style "unit" :fields []}
+        {:constructor "Located" :native ["Tensorloom" "GraphLaw" "Located"] :style "unit" :fields []}
+        {:constructor "LocatedAndStacked" :native ["Tensorloom" "GraphLaw" "LocatedAndStacked"] :style "unit" :fields []}]}
+     {:type "tensorloom.graphs::type::GraphSpec"
+      :native ["Tensorloom" "GraphLaw" "GraphSpec"]
+      :constructors [{:constructor "GraphSpec" :native ["Tensorloom" "GraphLaw" "GraphSpec"] :style "record"
+        :fields [{:field "width" :native "width"} {:field "head" :native "head"} {:field "rest" :native "rest"} {:field "result" :native "result"} {:field "provenance" :native "provenance"}]}]}
+     {:type "tensorloom.graphs::type::Codec"
+      :native ["Tensorloom" "GraphLaw" "Codec"]
+      :constructors [{:constructor "Codec" :native ["Tensorloom" "GraphLaw" "Codec"] :style "record"
+        :fields [{:field "decoded" :native "decoded"} {:field "encoded" :native "encoded"} {:field "reEncoded" :native "re_encoded"}]}]}
+     {:type "tensorloom.graphs::type::Selection"
+      :native ["Tensorloom" "GraphLaw" "Selection"]
+      :constructors [{:constructor "AllOperations" :native ["Tensorloom" "GraphLaw" "AllOperations"] :style "unit" :fields []}
+        {:constructor "FinalOperation" :native ["Tensorloom" "GraphLaw" "FinalOperation"] :style "unit" :fields []}]}
+     {:type "tensorloom.graphs::type::RewriteCase"
+      :native ["Tensorloom" "GraphLaw" "RewriteCase"]
+      :constructors [{:constructor "RewriteCase" :native ["Tensorloom" "GraphLaw" "RewriteCase"] :style "record"
+        :fields [{:field "graph" :native "graph"} {:field "selection" :native "selection"}]}]}
+     {:type "tensorloom.graphs::type::Rewriting"
+      :native ["Tensorloom" "GraphLaw" "Rewriting"]
+      :constructors [{:constructor "Rewriting" :native ["Tensorloom" "GraphLaw" "Rewriting"] :style "record"
+        :fields [{:field "resultType" :native "result_type"} {:field "rewrittenResultType" :native "rewritten_result_type"} {:field "state" :native "state"} {:field "rewrittenState" :native "rewritten_state"} {:field "expanded" :native "expanded"} {:field "expandedAgain" :native "expanded_again"}]}]}
+     {:type "tensorloom.graphs::type::ResolutionCase"
+      :native ["Tensorloom" "GraphLaw" "ResolutionCase"]
+      :constructors [{:constructor "ResolutionCase" :native ["Tensorloom" "GraphLaw" "ResolutionCase"] :style "record"
+        :fields [{:field "graph" :native "graph"} {:field "outer" :native "outer"} {:field "inner" :native "inner"}]}]}
+     {:type "tensorloom.graphs::type::Resolution"
+      :native ["Tensorloom" "GraphLaw" "Resolution"]
+      :constructors [{:constructor "Resolution" :native ["Tensorloom" "GraphLaw" "Resolution"] :style "record"
+        :fields [{:field "outerFirst" :native "outer_first"} {:field "innerFirst" :native "inner_first"} {:field "routersLeft" :native "routers_left"}]}]}
+     {:type "tensorloom.graphs::type::CodecDefect"
+      :native ["Tensorloom" "GraphLaw" "CodecDefect"]
+      :constructors [{:constructor "DropProvenance" :native ["Tensorloom" "GraphLaw" "DropProvenance"] :style "unit" :fields []}]}
+     {:type "tensorloom.graphs::type::RewriteDefect"
+      :native ["Tensorloom" "GraphLaw" "RewriteDefect"]
+      :constructors [{:constructor "SplitSharedParameter" :native ["Tensorloom" "GraphLaw" "SplitSharedParameter"] :style "unit" :fields []}]}]
     :functions [
       {:declaration "tensorloom.shapes::broadcastExtent" :native ["Tensorloom" "LawAdapters" "broadcast_extent"]}
       {:declaration "tensorloom.shapes::transposeShape" :native ["Tensorloom" "LawAdapters" "transpose_shape"]}
@@ -64,5 +141,7 @@
       {:declaration "tensorloom.graphs::permutation" :native ["Tensorloom" "LawAdapters" "permutation"]}
       {:declaration "tensorloom.graphs::join" :native ["Tensorloom" "LawAdapters" "join"]}
       {:declaration "tensorloom.graphs::resolveIndependent" :native ["Tensorloom" "LawAdapters" "resolve_independent"]}
+      {:declaration "tensorloom.graphs::mutantCodec" :native ["Tensorloom" "LawAdapters" "mutant_codec"]}
+      {:declaration "tensorloom.graphs::mutantRewrites" :native ["Tensorloom" "LawAdapters" "mutant_rewrites"]}
       {:declaration "tensorloom.attributes::validateAttribute" :native ["Tensorloom" "LawAdapters" "validate_attribute"]}
       {:declaration "tensorloom.attributes::mutantValidateAttribute" :native ["Tensorloom" "LawAdapters" "mutant_validate_attribute"]}]}}]}

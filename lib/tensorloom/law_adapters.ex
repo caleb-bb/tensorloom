@@ -93,6 +93,186 @@ defmodule Tensorloom.AttributeLaw.IgnoreAlpha do
   defstruct []
 end
 
+# TL-05. The law domains the graph and shape laws quantify over, and the
+# observations their adapters return. Each is bound to its LawSpec type under
+# :native-bindings in lawspec.edn.
+defmodule Tensorloom.ShapeLaw.Rows do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.ShapeLaw.Columns do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.ShapeLaw.FlatAxis do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.ShapeLaw.Transposed do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.ShapeLaw.RowVector do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.ShapeLaw.ColumnVector do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.ShapeLaw.InferredRows do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Relu do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Neg do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Identity do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Add do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Mul do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Maximum do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Elementwise do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.GraphLaw.Combine do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.GraphLaw.Parameter do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.GraphLaw.AliasedParameter do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.GraphLaw.Nested do
+  @moduledoc false
+  defstruct [:value]
+end
+
+defmodule Tensorloom.GraphLaw.Last do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Pair do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Keyed do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.NoProvenance do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.Located do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.LocatedAndStacked do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.AllOperations do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.FinalOperation do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.DropProvenance do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.SplitSharedParameter do
+  @moduledoc false
+  defstruct []
+end
+
+defmodule Tensorloom.GraphLaw.GraphSpec do
+  @moduledoc false
+  defstruct [:width, :head, :rest, :result, :provenance]
+end
+
+defmodule Tensorloom.GraphLaw.Codec do
+  @moduledoc false
+  defstruct [:decoded, :encoded, :re_encoded]
+end
+
+defmodule Tensorloom.GraphLaw.RewriteCase do
+  @moduledoc false
+  defstruct [:graph, :selection]
+end
+
+defmodule Tensorloom.GraphLaw.Rewriting do
+  @moduledoc false
+  defstruct [
+    :result_type,
+    :rewritten_result_type,
+    :state,
+    :rewritten_state,
+    :expanded,
+    :expanded_again
+  ]
+end
+
+defmodule Tensorloom.GraphLaw.ResolutionCase do
+  @moduledoc false
+  defstruct [:graph, :outer, :inner]
+end
+
+defmodule Tensorloom.GraphLaw.Resolution do
+  @moduledoc false
+  defstruct [:outer_first, :inner_first, :routers_left]
+end
+
 defmodule Tensorloom.LawAdapters do
   @moduledoc "Native bindings exercise public graph APIs; exact reference functions live in LawSpec (ref:DEC-contract-names)."
   alias Tensorloom, as: P

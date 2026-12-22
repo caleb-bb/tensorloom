@@ -1,29 +1,279 @@
 -- ref:DEC-project-name
 -- ref:DEC-graph ref:DEC-rewrites ref:DEC-control ref:DEC-compiler
+-- ref:DEC-state ref:DEC-law-owned-conformance
 unit tensorloom.graphs
+
+-- TL-05. The bounded graph description the graph laws quantify over. A graph
+-- in the domain has one tensor input x of a single axis, at most one shared
+-- parameter w together with one alias of it, an ordered chain of operations
+-- over those values, a result that is the last value or a structure of two,
+-- and metadata that carries no computation. The adapters build that graph,
+-- call the public API and return what they observed; every comparison is in
+-- this file (ref:DEC-law-owned-conformance).
 refinement Width is (n of type Whole where n <= 8) end refinement
-codec of type Width -> Bool
-rewrites of type Width -> Bool
-permutation of type List Int32 -> List Int32
+
+-- Operations of arity one and two, from priv/operations.json.
+type UnaryOp is one of
+  | Relu
+  | Neg
+  | Identity
+end type
+
+type BinaryOp is one of
+  | Add
+  | Mul
+  | Maximum
+end type
+
+-- One operation of the graph's ordered chain. Its first argument is the value
+-- the step before it produced, or the graph input at the head of the chain.
+-- The constructor says what the second argument is, and whether the step
+-- nests a region.
+--   Elementwise       arity one, no region
+--   Combine           arity two, the graph input as the second argument
+--   Parameter         arity two, the shared parameter
+--   AliasedParameter  arity two, an alias of that parameter, which is the
+--                     same parameter (ref:DEC-state)
+--   Nested            arity one, inside a call region that expand inlines
+type Step is one of
+  | Elementwise of type UnaryOp
+  | Combine of type BinaryOp
+  | Parameter of type BinaryOp
+  | AliasedParameter of type BinaryOp
+  | Nested of type UnaryOp
+end type
+
+-- The graph's result value expression (ref:DEC-graph).
+--   Last   the value the last step produced
+--   Pair   a tuple of the graph input and that value
+--   Keyed  a dictionary of those same two values
+type ResultForm is one of
+  | Last
+  | Pair
+  | Keyed
+end type
+
+-- Metadata the JSON must carry through: capture provenance and source
+-- locations (ref:DEC-graph).
+type Provenance is one of
+  | NoProvenance
+  | Located
+  | LocatedAndStacked
+end type
+
+type GraphSpec is a record
+{
+  width of type Width
+  head of type Step
+  rest of type List Step
+  result of type ResultForm
+  provenance of type Provenance
+}
+end type
+
+-- What the codec adapter observed: the decoded graph read back as a
+-- description, and the JSON of the graph before and after the round trip. The
+-- round trip is compared through the description, so the law claims identity
+-- of everything the description names and nothing beyond it.
+type Codec is a record
+{
+  decoded of type GraphSpec
+  encoded of type Text
+  reEncoded of type Text
+}
+end type
+
+-- Which operations collapse selects. Both are nonempty for every graph in the
+-- domain, and no operation in the domain has an effect, so collapse admits
+-- both (ref:DEC-rewrites).
+type Selection is one of
+  | AllOperations
+  | FinalOperation
+end type
+
+type RewriteCase is a record
+{
+  graph of type GraphSpec
+  selection of type Selection
+}
+end type
+
+-- What the rewrite adapter observed. resultType and state come from the graph
+-- as built, the rewritten pair from that graph after collapse and expand.
+-- Each state entry names one canonical binding: its ID, its kind, the binding
+-- it aliases and whether the graph still references it, so a rewrite that
+-- copies a parameter changes the list (ref:DEC-state). expanded and
+-- expandedAgain are the JSON of the expanded graph and of that graph expanded
+-- once more.
+type Rewriting is a record
+{
+  resultType of type Text
+  rewrittenResultType of type Text
+  state of type List Text
+  rewrittenState of type List Text
+  expanded of type Text
+  expandedAgain of type Text
+}
+end type
+
+-- Two independent routers wrapped around a graph from the domain, and the
+-- decision for each (ref:DEC-control). The adapter resolves them in both
+-- orders.
+type ResolutionCase is a record
+{
+  graph of type GraphSpec
+  outer of type Bool
+  inner of type Bool
+}
+end type
+
+type Resolution is a record
+{
+  outerFirst of type Text
+  innerFirst of type Text
+  routersLeft of type Whole
+}
+end type
+
+codec of type GraphSpec -> Codec
+rewrites of type RewriteCase -> Rewriting
+resolveIndependent of type ResolutionCase -> Resolution
+permutation of type List Int32 -> List Whole -> List Int32
 join of type Int32 -> Int32 -> List Int32
-resolveIndependent of type Bool -> Bool -> Bool
 
 function orderedModel (a of type Int32) (b of type Int32) -> List Int32 is [a,b]
 end function
 
+-- The round trip gives back the same graph and the same JSON.
+function roundTripsAs (spec of type GraphSpec) (observed of type Codec) -> Bool
+  is
+  observed.decoded = spec and observed.reEncoded = observed.encoded
+end function
+
+function readsState (step of type Step) -> Bool is
+  first matching case of step:
+    when Parameter _ then true
+    when AliasedParameter _ then true
+    when _ then false
+  end case
+end function
+
+function readsAlias (step of type Step) -> Bool is
+  first matching case of step:
+    when AliasedParameter _ then true
+    when _ then false
+  end case
+end function
+
+function stepsOf (spec of type GraphSpec) -> List Step is
+  [spec.head] ++ spec.rest
+end function
+
+-- The canonical state bindings a graph in the domain has: none, the shared
+-- parameter alone, or that parameter and the alias of it.
+function stateBindings (spec of type GraphSpec) -> Whole is
+  if prelude.any readsAlias (stepsOf spec) then 2
+  else if prelude.any readsState (stepsOf spec) then 1 else 0 end if end if
+end function
+
+-- Collapse keeps the result interface and state identity, and expansion is a
+-- fixed point (ref:DEC-rewrites, ref:DEC-state). The last conjunct holds the
+-- adapter to the state the description asks for, so that an adapter reporting
+-- no bindings cannot satisfy the second.
+function rewritesPreserve (subject of type RewriteCase) (observed of type
+  Rewriting) -> Bool is
+  observed.rewrittenResultType = observed.resultType and
+    observed.rewrittenState = observed.state and
+    observed.expandedAgain = observed.expanded and
+    prelude.length observed.state = stateBindings subject.graph
+end function
+
+-- Resolving two independent routers in either order gives the same graph, and
+-- resolving both leaves no router behind (ref:DEC-control).
+function resolutionsCommute (subject of type ResolutionCase) (observed of type
+  Resolution) -> Bool is
+  observed.outerFirst = observed.innerFirst and observed.routersLeft = 0
+end function
+
+-- Every permutation of a number of tracks, named by a list of naturals. The
+-- positions are placed from the last to the first, and position i is inserted
+-- into the arrangement built so far at the index pick i modulo one more than
+-- its length; a missing pick inserts at the front. Every list of naturals
+-- names a permutation and every permutation is named by some list, so the
+-- permutation law ranges over all of them rather than over the reversal.
+function chosenIndex (picks of type List Whole) (step of type Whole) (places
+  of type Whole) -> Whole is
+  first matching case of prelude.at step picks:
+    when Absent then 0
+    when Present pick then
+      if places > 0 then prelude.rem pick places else 0 end if
+  end case
+end function
+
+function insertedAt (index of type Whole) (position of type Whole) (built
+  of type List Whole) -> List Whole is
+  prelude.take index built ++ [position] ++ prelude.drop index built
+end function
+
+function arrangeFrom (picks of type List Whole) (step of type Whole) (pool
+  of type List Whole) -> List Whole is
+  first matching case of pool:
+    when Nil then []
+    when Cons first remaining then
+      let built = arrangeFrom picks (step + 1) remaining in
+      insertedAt (chosenIndex picks step (1 + prelude.length built)) first built
+      end let
+  end case
+end function
+
+function arrangementFor (picks of type List Whole) (size of type Whole) -> List
+  Whole is
+  arrangeFrom picks 0 (prelude.range 0 size)
+end function
+
 law "|versioned JSON preserves graph identity and structure| is
-  definition: for all (n of type Width) => codec n must be true end for all
-  end definition
-  expect codec n = true in table (n): row 0 row 1 row 8 end table
+  definition: for all (spec of type GraphSpec) =>
+      roundTripsAs spec (codec spec) must be true
+    end for all end definition
+  -- The graphs the law ran over before TL-05: relu on the input, then the
+  -- sum of that value and the input, returned as a tuple.
+  expect roundTripsAs spec (codec spec) = true
+  in table (spec):
+    row GraphSpec record{width = 0, head = Elementwise Relu, rest =
+      [Combine Add], result = Pair, provenance = NoProvenance}
+    row GraphSpec record{width = 1, head = Elementwise Relu, rest =
+      [Combine Add], result = Pair, provenance = NoProvenance}
+    row GraphSpec record{width = 8, head = Elementwise Relu, rest =
+      [Combine Add], result = Pair, provenance = NoProvenance}
+  end table
 end law
 law "|collapse preserves interfaces and expansion is stable| is
-  definition: for all (n of type Width) => rewrites n must be true end for all
-  end definition
+  definition: for all (subject of type RewriteCase) =>
+      rewritesPreserve subject (rewrites subject) must be true
+    end for all end definition
+  expect rewritesPreserve subject (rewrites subject) = true
+  in table (subject):
+    row RewriteCase record{graph = GraphSpec record{width = 0, head =
+        Elementwise Relu, rest = [Combine Add], result = Pair, provenance =
+        NoProvenance}, selection = AllOperations}
+    row RewriteCase record{graph = GraphSpec record{width = 1, head =
+        Elementwise Relu, rest = [Combine Add], result = Pair, provenance =
+        NoProvenance}, selection = AllOperations}
+    row RewriteCase record{graph = GraphSpec record{width = 8, head =
+        Elementwise Relu, rest = [Combine Add], result = Pair, provenance =
+        NoProvenance}, selection = AllOperations}
+  end table
 end law
 law "|permutation inversion preserves ordered values| is
-  definition: for all (xs of type List Int32) => permutation xs must be xs
+  definition: for all (xs of type List Int32) (picks of type List Whole) =>
+      permutation xs (arrangementFor picks (prelude.length xs)) must be xs
     end for all end definition
-  example "|duplicates and order|: xs=[3,1,3] expect permutation xs = [3,1,3]
+  example "|duplicates and order under the reversal|: xs = [3,1,3]
+    picks = [2,1,0] expect permutation xs (arrangementFor picks (prelude.length
+      xs)) = [3,1,3]
+  end example
+  example "|the identity arrangement|: xs = [3,1,3] picks = [0,0,0]
+    expect arrangementFor picks (prelude.length xs) = [0,1,2]
   end example
 end law
 law "|join preserves argument positions| is
@@ -33,7 +283,86 @@ law "|join preserves argument positions| is
   end table
 end law
 law "|independent compatible resolutions commute| is
-  definition: for all (a of type Bool) (b of type Bool) => resolveIndependent a
-      b must be true end for all end definition
+  definition: for all (subject of type ResolutionCase) =>
+      resolutionsCommute subject (resolveIndependent subject) must be true
+    end for all end definition
+  -- The four decisions the law ran over before TL-05, on a width-2 graph.
+  expect resolutionsCommute subject (resolveIndependent subject) = true
+  in table (subject):
+    row ResolutionCase record{graph = GraphSpec record{width = 2, head =
+        Elementwise Relu, rest = [Combine Add], result = Pair, provenance =
+        NoProvenance}, outer = true, inner = true}
+    row ResolutionCase record{graph = GraphSpec record{width = 2, head =
+        Elementwise Relu, rest = [Combine Add], result = Pair, provenance =
+        NoProvenance}, outer = true, inner = false}
+    row ResolutionCase record{graph = GraphSpec record{width = 2, head =
+        Elementwise Relu, rest = [Combine Add], result = Pair, provenance =
+        NoProvenance}, outer = false, inner = true}
+    row ResolutionCase record{graph = GraphSpec record{width = 2, head =
+        Elementwise Relu, rest = [Combine Add], result = Pair, provenance =
+        NoProvenance}, outer = false, inner = false}
+  end table
+end law
+
+-- Deliberate defects in the graph pipelines (CLAUDE.md order of work, step 5).
+-- Each targets one law above and is rejected by that law's own relation.
+--   DropProvenance  the codec loses the graph's metadata
+type CodecDefect is one of
+  | DropProvenance
+end type
+
+--   SplitSharedParameter  expand points one use of the shared parameter at a
+--                         second parameter holding a copy of its data, which
+--                         ref:DEC-state forbids a rewrite from creating
+type RewriteDefect is one of
+  | SplitSharedParameter
+end type
+
+mutantCodec of type CodecDefect -> GraphSpec -> Codec
+mutantRewrites of type RewriteDefect -> RewriteCase -> Rewriting
+
+-- A witness carries what its defect corrupts: metadata for the codec, and two
+-- uses of one shared parameter for the rewrite.
+function codecWitness (defect of type CodecDefect) -> GraphSpec is
+  first matching case of defect:
+    when DropProvenance then GraphSpec record{width = 2, head = Elementwise
+      Relu, rest = [Combine Add], result = Pair, provenance = Located}
+  end case
+end function
+
+function rewriteWitness (defect of type RewriteDefect) -> RewriteCase is
+  first matching case of defect:
+    when SplitSharedParameter then RewriteCase record{graph = GraphSpec record{
+      width = 2, head = Parameter Add, rest = [Parameter Mul], result = Last,
+      provenance = NoProvenance}, selection = AllOperations}
+  end case
+end function
+
+law "|each codec defect witness round trips without the defect| is
+  definition: for all (defect of type CodecDefect) =>
+    roundTripsAs (codecWitness defect) (codec (codecWitness defect))
+      must be true
+  end for all end definition
+end law
+
+law "|codec defects are rejected on their witnesses| is
+  definition: for all (defect of type CodecDefect) =>
+    roundTripsAs (codecWitness defect) (mutantCodec defect (codecWitness
+      defect)) must be false
+  end for all end definition
+end law
+
+law "|each rewrite defect witness is preserved without the defect| is
+  definition: for all (defect of type RewriteDefect) =>
+    rewritesPreserve (rewriteWitness defect) (rewrites (rewriteWitness defect))
+      must be true
+  end for all end definition
+end law
+
+law "|rewrite defects are rejected on their witnesses| is
+  definition: for all (defect of type RewriteDefect) =>
+    rewritesPreserve (rewriteWitness defect) (mutantRewrites defect
+      (rewriteWitness defect)) must be false
+  end for all end definition
 end law
 end unit
