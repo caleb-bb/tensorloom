@@ -107,12 +107,17 @@ public API, and return what it observed.
   law's model function also computes, such as a shape.
 - No fixture narrower than the law's title. Every value the title ranges over
   comes from the law's input; the adapter fixes none of it. Using the input is
-  not enough on its own: `reshape_shape/1` uses the matrix it is given but
-  always reshapes it to one flat axis, so its law, "reshape preserves exact
-  element counts", only ever checks flattening.
+  not enough on its own: `concatenate_shape/2` uses the matrix it is given but
+  always concatenates along axis 1, so its law, "concatenation adds only its
+  selected dimension", only ever checks that one axis.
 
-Some committed adapters break these rules. `CLAUDE.md` lists them under "Known
-hazards", and TL-05 removes them. Do not copy them.
+TL-05 removed the six adapters that broke these rules, by taking the choice
+each of them had fixed from the law instead: `codec/1`, `rewrites/1` and
+`resolve_independent/2` now return observations over a generated graph
+description, and `permutation/2`, `reshape_shape/2` and `slice_shape/4` take
+the arrangement, the target shape and the axis from their laws. `CLAUDE.md`
+lists the adapters that still fix an axis or a rank under "Known hazards". Do
+not copy them.
 
 ## 4. Implement
 
@@ -225,9 +230,10 @@ been executed yet; if it does not fit, stop and ask.
 
 ### Elixir: the pattern to use
 
-The Elixir side has no mutations yet. TL-05 adds the first two. Use this
-pattern; it has not been executed yet, so if it does not fit, stop and ask
-rather than work around it.
+This pattern has been executed: TL-75 uses it for the attribute law in
+`laws/attributes.lawspec`, and TL-05 for the codec and rewrite laws in
+`laws/graphs.lawspec`. Follow it, and if a new mutation does not fit, stop and
+ask rather than work around it.
 
 The BEAM has no equivalent of `patch.object` without a new dependency, and
 adding one needs approval. So the defect is injected in the adapter, at the
@@ -279,9 +285,9 @@ In `lib/tensorloom/law_adapters.ex`, with the adapter:
   which is not a rejection by the law. If it returns diagnostics as its
   result instead, add the third law that the rules above describe.
 
-For example, TL-05's two mutations target two different laws, so they get two
-sum types, such as `CodecMutation` and `RewriteMutation`, each with its own
-relation, witness function, mutant function and pair of laws. The codec
+TL-05's two mutations are the worked example. They target two different laws,
+so they have two sum types, `CodecDefect` and `RewriteDefect`, each with its
+own relation, witness function, mutant function and pair of laws. The codec
 pipeline takes the decode call as an argument: the adapter passes
 `Tensorloom.decode/1`, and the "codec that drops metadata" mutant passes a
 wrapper that calls it and deletes the metadata from the decoded graph. In the
@@ -294,12 +300,12 @@ stays valid, but two parameters now exist where the notation allows one
 
 That graph still infers the same result type and is still stable under a
 second expansion, so a relation that checks only those two things does not
-reject the mutation. The rewrite law's relation must also compare parameter
-identity, which ref:DEC-rewrites already requires. Both witnesses also need
-things that TL-05's issue does not list for its graph description, which names
-ops, arity, tuples and regions: shared parameters here, and metadata for the
-codec mutation. A witness must lie in its law's domain, so raise this with the
-maintainer before TL-05 starts.
+reject the mutation, as TL-05's own run confirmed. The rewrite law's relation
+compares state identity as well, which ref:DEC-rewrites already requires.
+A witness must also lie in its law's domain, so TL-05's graph description
+names more than the ops, arity, tuples and regions its issue listed: a shared
+parameter with an alias of it, for the rewrite witness, and metadata, for the
+codec witness.
 
 Do not inject the defect any other way:
 

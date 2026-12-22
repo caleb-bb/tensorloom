@@ -199,10 +199,13 @@ Anything on this list that the assigned issue does not name still needs asking.
 
 Flag these. Do not silently fix, copy or work around them.
 
-- `codec/1`, `rewrites/1` and `resolve_independent/2` in `law_adapters.ex`
-  return verdicts over fixed graphs, against the adapter rule. `permutation/1`,
-  `reshape_shape/1` and `slice_shape/2` use fixtures narrower than their laws'
-  titles. Do not copy either pattern (TL-05).
+- `concatenate_shape/2`, `reduce_shape/1` and `matmul_shape/2` in
+  `law_adapters.ex` fix the axis or the rank their laws' titles range over, so
+  "concatenation adds only its selected dimension", "reduction removes exactly
+  its selected dimension" and "matmul derives outer dimensions" each check one
+  axis, or rank 2 alone. TL-05 widened the six adapters its issue named and
+  left these three, which its Done condition reads as also in scope. Do not
+  copy the pattern.
 - The conformance suite is incomplete: about a quarter of the registry's
   operations appear in no executed case. A green suite does not show those
   operations are correct (TL-29).

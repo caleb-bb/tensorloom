@@ -100,9 +100,10 @@ end type
 
 -- What the rewrite adapter observed. resultType and state come from the graph
 -- as built, the rewritten pair from that graph after collapse and expand.
--- Each state entry names one canonical binding: its ID, its kind, the binding
--- it aliases and whether the graph still references it, so a rewrite that
--- copies a parameter changes the list (ref:DEC-state). expanded and
+-- There is one state entry per state binding, canonical or alias: its ID, its
+-- kind, the binding it aliases if it is an alias, and whether the graph still
+-- references it. A rewrite that copies a parameter changes that list
+-- (ref:DEC-state). expanded and
 -- expandedAgain are the JSON of the expanded graph and of that graph expanded
 -- once more.
 type Rewriting is a record
